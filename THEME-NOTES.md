@@ -766,6 +766,42 @@ GitHub builds the same firmware on every push to `theme` ("Kaft build check",
 `.github/workflows/kaft-ci.yml`) and keeps it as a workflow artifact for 7
 days. CrossPoint's own `ci.yml` is left as upstream wrote it.
 
+## Screen offset (edge insets)
+
+Simulator only: `-DCROSSPOINT_SIM_ZERO_INSETS` (in `platformio.simulator.ini`) makes the default insets 0 on every side, so screenshots match Figma 1:1. A saved offset still overrides it. Device builds are unchanged.
+
+The case of a device can hide a few panel pixels on each edge, and the panel
+may sit off-centre in it. Kaft keeps those four numbers (top, right, bottom,
+left; panel px, portrait frame) as a setting, so a reader can match them to
+their own unit.
+
+- `src/util/ScreenInsets.{h,cpp}`: `screeninsets::set({top,right,bottom,left})`
+  clamps each value to 0..40 and applies it at once; `save()` writes it to
+  settings (the screen steps with `set` and saves once, on exit, only if
+  something changed). `current()` and `revision()` read the state (`revision()`
+  has no caller yet: an open reader will need it). `applyFromSettings()` runs at
+  boot. Call from the UI task; the caller redraws.
+- It writes into `BoardConfig::ACTIVE.viewableInsets`, so
+  `GfxRenderer::getOrientedViewableTRBL`, `UITheme::getContentArea` and every
+  inset consumer follow. The SDK is not changed.
+- Saved in `settings.json` as `"screenInsets": [top, right, bottom, left]`,
+  only when different from the board profile. Applied in `main.cpp` right after
+  `SETTINGS.loadFromFile()`.
+- Reader layouts: the section cache stores the viewport width and height, which
+  come from the insets, so a different size rebuilds the chapter on its own. A
+  change that only moves the page (top 1 to 2 with bottom 2 to 1) needs no
+  rebuild. A reader that is already open must reopen its section.
+- Screen: Settings > Display > Screen offset (last row; its value is the insets in design px, "T: 1, B: 2.5, L: 0, R: 2", from `screeninsets::formatDesignPx`) opens
+  `ScreenOffsetActivity` (Figma "Screen offset", 456:71080). Four pairs of arrows
+  move each edge by 1 panel px per tap (`STEP` in the file; the readout is in panel
+  px too), live; the area outside the insets is drawn ink. Done, Back or Confirm
+  leave, and `onExit` saves once. The move, up and down arrows are exported from
+  Figma into `assets/kaft/icons/` (`make_screen_art.py` adds them to `kaftIcons.h`;
+  the 96 px move icon is `KAFT_MOVE_SRC`). Strings: `STR_SCREEN_OFFSET*`.
+- Not following the insets yet: the reader status bar (measured from the glass
+  edge on purpose, `KaftStatusBar.cpp`), the Kaft header (fixed `topPadding`),
+  and `NavTabBar` (unused on Kaft).
+
 ## Run the desktop preview
 
 ```bash

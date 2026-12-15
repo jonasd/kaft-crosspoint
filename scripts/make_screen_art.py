@@ -103,6 +103,8 @@ KAFT_ICONS = [
     ("icon_k_finished_mask", "finished"),
     ("icon_k_arrowLeft_mask", "arrow-left"),
     ("icon_k_arrowRight_mask", "arrow-right"),
+    ("icon_k_arrowUp_mask", "arrow-up"),
+    ("icon_k_arrowDown_mask", "arrow-down"),
     ("icon_k_menu_mask", "alignment-justified"),
     ("icon_k_backspace_mask", "backspace"),
     ("icon_k_shift_mask", "shift-active"),
@@ -151,6 +153,9 @@ KAFT_ICONS = [
     ("icon_k_fileFont_mask", "file-font"),
     ("icon_k_fileOther_mask", "file-other"),
 ]
+# Screen offset: the 96 px move icon, rendered at 2 panel px per design px.
+MOVE_ICON = 192
+MOVE_ICONS = [("icon_k_arrowMove_mask", "arrow-move")]
 # Button mapping device drawings (Figma "Devices" 293:9696 and 293:9695), rasterized at 2 panel px
 # per design px: (svg, C name prefix, width, height). Metalio 4 Plus 123.387 x 205.645 design px,
 # Xteink X4 Pro 104 x 162.
@@ -341,6 +346,8 @@ def main():
             f"constexpr int KAFT_ICON_SRC = {STATUS_ICON};\n\n"
         )
         text += two_tone_header(None, KAFT_ICONS, icons, STATUS_ICON, tmp)
+        text += f"constexpr int KAFT_MOVE_SRC = {MOVE_ICON};\n\n"
+        text += two_tone_header(None, MOVE_ICONS, icons, MOVE_ICON, tmp)
         write("src/components/icons/kaftIcons.h", text.rstrip("\n") + "\n")
 
         # Button mapping device drawings: one 0 = ink mask each, rendered at its own size.

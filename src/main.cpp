@@ -64,6 +64,7 @@
 #include "util/ButtonNavigator.h"
 #include "util/Gray16Tuning.h"
 #include "util/PluginEvents.h"
+#include "util/ScreenInsets.h"
 #include "util/ScreenshotUtil.h"
 #include "util/SlideSwitch.h"
 #include "util/Timezones.h"
@@ -846,6 +847,7 @@ void setup() {
   }
 
   SETTINGS.loadFromFile();
+  screeninsets::applyFromSettings();
   // Push the saved timezone's POSIX rule into the clock (migrating the legacy
   // UTC-offset setting on first boot after the update).
   timezones::applyToClock();

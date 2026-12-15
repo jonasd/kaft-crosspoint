@@ -106,6 +106,13 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
     doc["uiFontFamilyName"] = uiFontFamilyName;
   }
   if (uiFontScale != 100) doc["uiFontScale"] = uiFontScale;
+  if (screenInsetsCustom) {
+    JsonArray insets = doc["screenInsets"].to<JsonArray>();  // top, right, bottom, left
+    insets.add(screenInsetTop);
+    insets.add(screenInsetRight);
+    insets.add(screenInsetBottom);
+    insets.add(screenInsetLeft);
+  }
   // Dictionary folder name — uses dynamic getter/setter in SettingsList, save manually
   if (dictionaryName[0] != '\0') {
     doc["dictionaryName"] = dictionaryName;
@@ -296,6 +303,16 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc) {
   uiFontFamilyName[sizeof(uiFontFamilyName) - 1] = '\0';
   const int storedUiScale = doc["uiFontScale"] | 100;
   uiFontScale = static_cast<uint8_t>(std::clamp(storedUiScale - storedUiScale % 5, 75, 125));
+  screenInsetsCustom = 0;
+  if (doc["screenInsets"].is<JsonArrayConst>() && doc["screenInsets"].size() == 4) {
+    const JsonArrayConst insets = doc["screenInsets"].as<JsonArrayConst>();
+    auto at = [&](size_t i) { return static_cast<uint8_t>(std::clamp<int>(insets[i] | 0, 0, MAX_SCREEN_INSET)); };
+    screenInsetTop = at(0);
+    screenInsetRight = at(1);
+    screenInsetBottom = at(2);
+    screenInsetLeft = at(3);
+    screenInsetsCustom = 1;
+  }
   if (sdFontFamilyName[0] == '\0') {
     switch (storedFontFamily) {
       case LEGACY_NOTOSERIF:
