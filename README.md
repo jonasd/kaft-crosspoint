@@ -45,7 +45,7 @@ choices:
   typeface. Books use it too, or any `.ttf` or `.otf` font you put on the
   memory card, including variable fonts. Text size and weight are adjustable
   for both; a variable font uses its own weights.
-- **Grays, not dither.** The interface uses the panel's 16 gray levels as flat
+- **Grays, not dither.** The interface uses the panel's gray levels as flat
   tones for icons, covers and smooth text edges.
 - **Quiet moments.** Boot, sleep and error screens are designed screens. When
   the device goes to sleep it shows the cover of your book first and does its
@@ -69,7 +69,7 @@ Compared with CrossPoint, these are the biggest differences:
   (Settings > Display > Auto warmth). Changing the warmth by hand pauses the
   schedule until its next step. It needs the clock to have been set over Wi-Fi.
 - New start, sleep and crash screens.
-- One device only: the Metalio E-Ink 4 Plus.
+- Made for the Metalio E-Ink 4 Plus, with early support for the Xteink X4 Pro.
 - Its own version numbers, releases and updates.
 
 ## Made with AI
@@ -98,22 +98,24 @@ Kaft yet.
 | Device | Status |
 | --- | --- |
 | Metalio E-Ink 4 Plus | Supported. This is the device Kaft is designed and tested on. |
+| Xteink X4 Pro | Experimental. Kaft runs on it, but it is slow: screens take much longer to change than on the 4 Plus. Its screen shows 4 gray levels instead of 16. |
 
-Kaft needs what the 4 Plus has: a touch screen, 16 gray levels and extra
-memory (PSRAM) for `.ttf` fonts. The other devices CrossPoint runs on are not
-supported and get no Kaft builds. For those, use
-[CrossPoint Reader](https://crosspointreader.com) itself.
+Kaft needs a touch screen and extra memory (PSRAM) for `.ttf` fonts. The other
+devices CrossPoint runs on are not supported and get no Kaft builds. For
+those, use [CrossPoint Reader](https://crosspointreader.com) itself.
 
 ## Install
 
-You need a Metalio E-Ink 4 Plus, a USB-C cable and a computer with Chrome or
+You need a supported device, a USB-C cable and a computer with Chrome or
 Edge.
 
-1. Download `kaft-<version>-metalio_eink4_plus.bin` from the
-   [latest release](https://github.com/maxvoltar/kaft-crosspoint/releases/latest).
+1. Download the file for your device from the
+   [latest release](https://github.com/maxvoltar/kaft-crosspoint/releases/latest):
+   `kaft-<version>-metalio_eink4_plus.bin` for the Metalio E-Ink 4 Plus, or
+   `kaft-<version>-x4pro.bin` for the Xteink X4 Pro.
 2. Connect the device to your computer with the USB-C cable and wake it.
 3. Open the CrossPoint flash tools at <https://crosspointreader.com/#flash-tools>
-   and select the Metalio E-Ink 4 Plus.
+   and select your device.
 4. Choose "Custom .bin" and give it the file you downloaded. The page adds the
    other parts the device needs.
 5. Wait for it to finish. The device restarts into Kaft.
@@ -126,12 +128,13 @@ memory card. See [SD card fonts](docs/sd-card-fonts.md).
 ### Update
 
 Install the newer file the same way. The device can also look for a new Kaft
-release itself over Wi-Fi: Settings > System > Check for updates.
+release itself over Wi-Fi: Settings > System > Check for updates. It picks the
+file for its own model.
 
 ### Go back to CrossPoint
 
-Open the same flash tools page, select the Metalio E-Ink 4 Plus and install a
-CrossPoint release.
+Open the same flash tools page, select your device and install a CrossPoint
+release.
 
 ## Versions
 
@@ -159,10 +162,17 @@ git clone --recursive https://github.com/maxvoltar/kaft-crosspoint.git
 cd kaft-crosspoint
 ```
 
-Build and flash a connected device:
+Build and flash a connected Metalio E-Ink 4 Plus:
 
 ```bash
 pio run -e metalio_eink4_plus -t upload
+```
+
+The Xteink X4 Pro uses another platform version. Build it in its own
+PlatformIO folder, so the two never share tools:
+
+```bash
+PLATFORMIO_CORE_DIR=~/.platformio-x4pro pio run -e x4pro -t upload
 ```
 
 [THEME-NOTES.md](THEME-NOTES.md) explains how the Kaft code is laid out, how
@@ -173,8 +183,9 @@ to run the desktop preview and how to pull in changes from CrossPoint.
 1. Set the new version under `[kaft]` in `platformio.ini` and push.
 2. Publish a GitHub release whose tag is that version, for example `0.2.0`
    (no `v`).
-3. The "Kaft release" workflow builds the firmware and attaches
-   `kaft-<version>-metalio_eink4_plus.bin` to the release.
+3. The "Kaft release" workflow builds the firmware for both devices and
+   attaches `kaft-<version>-metalio_eink4_plus.bin` and
+   `kaft-<version>-x4pro.bin` to the release, each with its license file.
 
 The tag must equal the version in `platformio.ini`, or the workflow stops.
 

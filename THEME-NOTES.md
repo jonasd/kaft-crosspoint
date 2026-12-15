@@ -1,6 +1,7 @@
 # Theme notes
 
-Working notes for Kaft: a CrossPoint fork for the Metalio E-Ink 4 Plus with
+Working notes for Kaft: a CrossPoint fork for the Metalio E-Ink 4 Plus (and,
+as an experiment, the Xteink X4 Pro, see [X4PRO-NOTES.md](X4PRO-NOTES.md)) with
 its own theme ("Kaft", which started as a copy of Lyra). Not for upstream.
 [README.md](README.md) is the introduction; this file is for whoever works on
 the code.
@@ -96,8 +97,9 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   (`KAFT_RELEASE=1`, set by `.github/workflows/kaft-release.yml`), otherwise
   `0.1.0-dev.<commit count>-<commit>` with a `+` for uncommitted changes. The
   updater reads this repository's releases and looks for
-  `kaft-<tag>-metalio_eink4_plus.bin` (`src/network/OtaUpdater.cpp`), so
-  release tags are the bare version. The README has the release steps.
+  `kaft-<tag>-<board tag>.bin` (`src/network/OtaUpdater.cpp`):
+  `metalio_eink4_plus` or `x4pro`. Release tags are the bare version. The
+  README has the release steps.
 - Artwork comes from Figma exports kept in `assets/kaft/` (node ids in the
   header of the script). One command rebuilds `src/images/ScreenArt.h`,
   `src/components/icons/tabIcons.h`, `statusBarIcons.h`,
@@ -486,7 +488,7 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   (`FontInstaller`). Not handled: other boards. Without PSRAM `goHome` still
   opens the Library (no menu Home), and the reader menu is always the sheet
   (it needs a screen-sized buffer); a saved "Show reader menu: Off" now behaves
-  as Tap. Kaft is only supported on the Metalio.
+  as Tap. Kaft is only supported on the Metalio and, as an experiment, the X4 Pro.
 
 ### Button mapping (Settings > Controls)
 
