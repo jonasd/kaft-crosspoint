@@ -1,6 +1,5 @@
 #pragma once
 
-#include <HalDisplay.h>
 #include <HalGPIO.h>
 
 #include <array>
@@ -25,11 +24,7 @@ class MappedInputManager {
   // as pressed at all and draws only its result. The X4 Pro waits longer, as
   // its pressed-state frame is slower to draw; the keyboard's 440 ms long press
   // still needs a press reported before it.
-#if CROSSPOINT_GRAY_UI && FREEINK_DEVICE_X4PRO
-  static constexpr unsigned long TOUCH_DOWN_SELECT_DELAY_MS = 400;
-#else
-  static constexpr unsigned long TOUCH_DOWN_SELECT_DELAY_MS = CROSSPOINT_GRAY_UI ? 240 : 90;
-#endif
+  static const unsigned long TOUCH_DOWN_SELECT_DELAY_MS;
 
   enum class Button {
     Back,

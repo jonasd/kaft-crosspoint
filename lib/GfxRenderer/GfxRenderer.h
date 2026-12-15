@@ -194,7 +194,14 @@ class GfxRenderer {
   uint8_t* grayInkStore_ = nullptr;
   bool grayInkStored_ = false;
   // Show the framebuffer and the recorded levels as one 16-level image.
-  bool displayGrayFrame(HalDisplay::RefreshMode refreshMode) const;
+  bool displayGrayFrame(HalDisplay::RefreshMode refreshMode, bool asyncOk = false) const;
+  // displayGrayFrame for one panel rect: refresh only that rect (full line
+  // width per row; the windowed pass's diff masks the columns). False when
+  // the panel cannot window, or when the fading fix / a promoted refresh
+  // mode wants the full path instead; the caller takes the full-frame path.
+  bool displayGrayFrameRect(int x, int y, int w, int h) const;
+  // Compose rows [y0, y1) of grayImage_ across the full line width.
+  void composeGrayImageRows(int y0, int y1) const;
   // The same frame on a four-tone panel (X4 Pro): each level goes to the
   // nearest tone, flat: a Direct frame for a new screen, the B/W base plus gray
   // pass for a small change.
@@ -345,6 +352,9 @@ class GfxRenderer {
                ? fontVariantProvider_.resolveFamily(fontVariantProvider_.ctx, family, scale)
                : 0;
   }
+  // The smaller reader font that small caps draw their lowercase letters from, or 0
+  // when there is none and they are scaled down from the full-size capitals.
+  int smallCapsFontId(int fontId) const;
   // True when fontId is registered, loading it through the variant provider if needed.
   bool ensureFontLoaded(const int fontId) const {
     if (fontMap.count(fontId) != 0) return true;
@@ -404,6 +414,16 @@ class GfxRenderer {
   // a blocking refresh when fadingFix is enabled or the panel lacks deferral
   // support. See HalDisplay::displayBufferAsync for the baseline contract.
   void displayBufferAsync(HalDisplay::RefreshMode refreshMode = HalDisplay::FAST_REFRESH) const;
+  // displayGrayFrame for a UI rect: scales it and maps both axes through
+  // the panel orientation, then refreshes just that window. False when the
+  // panel cannot window — see displayGrayFrameRect for when that happens;
+  // the caller falls back to the full-frame path.
+#if CROSSPOINT_GRAY_UI
+  bool displayGrayFrameLogicalRect(int x, int y, int w, int h) const;
+#else
+  bool displayGrayFrameLogicalRect(int, int, int, int) const { return false; }
+#endif
+
   void waitRefreshComplete() const;
   // True when displayBufferAsync() genuinely overlaps: panel defers and
   // fadingFix isn't forcing the blocking path. Callers can skip overlap
@@ -580,7 +600,8 @@ class GfxRenderer {
                 EpdFontFamily::Style style = EpdFontFamily::REGULAR,
                 BidiUtils::BidiBaseDir baseDir = BidiUtils::BidiBaseDir::AUTO, int8_t tracking = 0) const;
   // Draws one glyph at scale256/256 of its size with its baseline at baselineY (drop caps).
-  // Outlines are bilinearly resampled from the font bitmap, so no larger font is loaded.
+  // Outlines are bilinearly resampled from the font bitmap, so no larger font is loaded,
+  // and drawn as gray levels so the gray passes anti-alias them.
   // Returns the scaled advance in pixels.
   int drawScaledCodepoint(int fontId, uint32_t cp, EpdFontFamily::Style style, int x, int baselineY,
                           int scale256) const;

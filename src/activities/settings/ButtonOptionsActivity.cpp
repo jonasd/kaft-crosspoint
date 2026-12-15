@@ -78,13 +78,6 @@ void ButtonOptionsActivity::rebuildDefs() {
       };
       addEnum(buildShortPowerButtonSetting());
       if (CrossPointSettings::hasPowerDoubleClick()) addEnum(buildDoublePowerButtonSetting());
-      const bool footnotes = SETTINGS.shortPwrBtn == CrossPointSettings::FOOTNOTES ||
-                             (CrossPointSettings::hasPowerDoubleClick() &&
-                              SETTINGS.doublePwrBtn == CrossPointSettings::FOOTNOTES);
-      if (footnotes) {
-        defs_[rowCount_++] = fieldRow(StrId::STR_PWR_BTN_FOOTNOTE_BACK, StrId::STR_NONE_OPT,
-                                      &CrossPointSettings::pwrBtnFootnoteBack, {});
-      }
       defs_[rowCount_].title = StrId::STR_POWER_HOLD;  // fixed: not a setting
       defs_[rowCount_++].lockedValue = StrId::STR_POWER_HOLD_VALUE;
       break;
