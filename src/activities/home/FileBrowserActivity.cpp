@@ -72,11 +72,11 @@ size_t pathDepth(const std::string& path) {
 std::string pathPrefix(const std::string& path, const size_t depth) {
   size_t end = 0;
   size_t seen = 0;
-  for (size_t i = 0; i < path.size() && seen < depth; ++i) {
-    if (path[i] != '/' && (i == 0 || path[i - 1] == '/')) ++seen;
+  for (size_t i = 0; i < path.size(); ++i) {
+    if (path[i] != '/' && (i == 0 || path[i - 1] == '/') && ++seen > depth) break;
     if (seen > 0 && (i + 1 == path.size() || path[i + 1] == '/')) end = i + 1;
   }
-  return seen == 0 ? "/" : path.substr(0, end);
+  return end == 0 ? "/" : path.substr(0, end);
 }
 }  // namespace
 

@@ -52,6 +52,7 @@ class ReaderToolbarUi : public UiAppHost {
     int id3 = 0;            // Slider: track, reports a drag position
     int level = 0;          // Slider: fill in permille 0..1000
     bool on = false;        // Toggle state, Radio checked
+    int pressed = -1;       // Keypad: key drawn pressed (grid order), -1 = none
     bool enabled = true;    // Pager: previous/next available (disabled ones draw gray)
     bool enabled2 = true;
     bool divider = false;   // Row/Toggle/Radio: rule below (not on the last row of a run)

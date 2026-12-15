@@ -295,6 +295,12 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   menu rows with the bar: Home is touch-only for reaching other tabs on this
   device. Plugins is a row in Settings and OPDS a row on Transfer; the one
   rule is `NavTabBar::extraEntries`, read by Home, Settings and Transfer.
+- Gray screen refreshes: Kaft's SDK fork keeps 16-level images off upstream's DU
+  pass for small changes (`planGray16` in `EpdiyDriver.cpp`); every gray frame takes
+  the tuned table, as before the December 2026 CrossPoint sync. DU drives only black
+  and white, and on the 4 Plus the owner saw light grays go missing, ghosted text and
+  patches of deeper black after it. The windowed gray refresh still uses DU; nothing
+  in Kaft calls it.
 - Control panel (Figma "Frontlight panel"): a theme hook
   (`BaseTheme::hasControlCenter`, `layoutControlCenter`, `drawControlCenter`),
   so only Kaft draws it (`kaft/KaftControlCenter.cpp`); other themes keep the
@@ -429,7 +435,9 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   `kaftReaderNumberField` / `kaftReaderKeypad`; the typed value is `goToPercentDraft`, -1 = empty).
   It opens empty and its header value is the current position. Digits append up to 100,
   backspace (only with digits) removes one, the clear icon (`assets/kaft/icons/clear.svg`)
-  empties the field, Confirm does nothing while it is empty. The sheet is for touch boards in
+  empties the field, Confirm does nothing while it is empty. A tapped digit or backspace key is drawn
+  inverted in the frame that shows the new number, like the keyboard, and released after
+  600 ms without taps (`goToPercentFlash`, `kaftReaderKeypad`'s `pressed`). The sheet is for touch boards in
   portrait, checked at runtime when it opens: a board without touch, and landscape (the keypad is
   too tall for it, until it has a design), use the slider screen
   (`EpubReaderPercentSelectionActivity`). The button cursor skips both blocks. Chapters is a full screen whose X closes

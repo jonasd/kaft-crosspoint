@@ -3828,6 +3828,7 @@ void EpubReaderActivity::buildMenuSheet(ReaderToolbarUi::Sheet& sheet, const int
       keypad.id3 = ID_PERCENT_CONFIRM;
       keypad.on = typed;
       keypad.label = I18N.get(StrId::STR_CONFIRM);
+      keypad.pressed = goToPercentFlash;
       break;
     }
 
@@ -4537,6 +4538,7 @@ void EpubReaderActivity::activateMenuId(const int id) {
         return;
       }
       goToPercentDraft = -1;  // opens empty; the header shows where the reader is now
+      goToPercentFlash = -1;
       openOverlay(Overlay::GoToPercent);
       return;
     case ID_PERCENT_KEY_0:
@@ -4549,12 +4551,14 @@ void EpubReaderActivity::activateMenuId(const int id) {
     case ID_PERCENT_KEY_7:
     case ID_PERCENT_KEY_8:
     case ID_PERCENT_KEY_9:
-      if (typeGoToPercentDigit(id - ID_PERCENT_KEY_0)) repaintOverlay();
+      if (typeGoToPercentDigit(id - ID_PERCENT_KEY_0)) {
+        flashGoToPercentKey(id == ID_PERCENT_KEY_0 ? 10 : id - ID_PERCENT_KEY_1);
+      }
       return;
     case ID_PERCENT_DELETE:
       if (goToPercentDraft >= 0) {
         goToPercentDraft = goToPercentDraft < 10 ? -1 : goToPercentDraft / 10;
-        repaintOverlay();
+        flashGoToPercentKey(9);
       }
       return;
     case ID_PERCENT_CLEAR:
@@ -4772,8 +4776,19 @@ bool EpubReaderActivity::typeGoToPercentDigit(const int digit) {
   return true;
 }
 
+void EpubReaderActivity::flashGoToPercentKey(const int key) {
+  goToPercentFlash = key;
+  repaintOverlay();
+  goToPercentFlashAt = millis();  // from when the pressed key is on the glass
+}
+
 void EpubReaderActivity::handleOverlayInput() {
   if (!toolbarUi) return;
+  if (goToPercentFlash >= 0 && millis() - goToPercentFlashAt >= GO_TO_PERCENT_FLASH_MS) {
+    // No tap for a while: release the pressed key.
+    goToPercentFlash = -1;
+    if (overlay == Overlay::GoToPercent) repaintOverlay();
+  }
 
   // Touch first: FreeInkUI routes the frame against the targets the last render
   // registered and hands back the id it mapped to.
