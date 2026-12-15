@@ -138,9 +138,9 @@ class EpubReaderActivity final : public ReaderActivity {
   void pushOverlayRefresh();
   void settleOverlayRefresh();
   int autoTurnOption = 0;  // current auto page-turn rate index (More panel)
-  int goToPercentDraft = 0;  // Go to % sheet: the value the slider shows until Confirm
-  bool setGoToPercentDraft(int percent);
-  // Slider drags (Go to %, font size, screen margin): held frames only move the
+  int goToPercentDraft = -1;  // Go to % sheet: the number typed so far (0-100), -1 when the field is empty
+  bool typeGoToPercentDigit(int digit);  // appends a digit; false when it would pass 100
+  // Slider drags (font size, screen margin): held frames only move the
   // draft; the sheet changes once, on lift.
   bool sliderDirty = false;
   int sliderDraft = 0;  // track position 0..1000 of the drag in progress

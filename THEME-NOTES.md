@@ -422,14 +422,22 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   Medium (500).
   With a sheet open, a live re-layout pushes page and sheet in one refresh
   (with text smoothing off, or pictures in night mode, the page shows first).
-  Go to % is a sheet with a slider; Chapters is a full screen whose X closes
+  Go to % is a sheet with a number field and a numeric keypad (Figma 244:15953 empty,
+  460:76993 filled; `Kind::NumberField` and `Kind::Keypad` in `ReaderToolbarUi`, drawn by
+  `kaftReaderNumberField` / `kaftReaderKeypad`; the typed value is `goToPercentDraft`, -1 = empty).
+  It opens empty and its header value is the current position. Digits append up to 100,
+  backspace (only with digits) removes one, the clear icon (`assets/kaft/icons/clear.svg`)
+  empties the field, Confirm does nothing while it is empty. The sheet is for touch boards in
+  portrait, checked at runtime when it opens: a board without touch, and landscape (the keypad is
+  too tall for it, until it has a design), use the slider screen
+  (`EpubReaderPercentSelectionActivity`). The button cursor skips both blocks. Chapters is a full screen whose X closes
   the menu and returns to the book. Its entry holding the current page (the
   same `currentTocIndex` as the Navigation row) shows "You are here" in the
   row's value slot (Figma 244:15893, `EpubReaderChapterSelectionActivity::
   refreshTocWindow`), in Allo Medium like Figma (`UI_VALUE_FONT_ID`, 15 px
   wght 500, one more FreeType face like `UI_SMALL_FONT_ID`, through
   `ThemedRowOptions::valueMedium`), and the list opens on that
-  entry. Sliders (Go to %, Font size, Screen margin) are 16 px from the sides and
+  entry. Sliders (Font size, Screen margin) are 16 px from the sides and
   12 px above and below, then a divider, flush to the sheet foot (Figma
   255:41841, 261:54866). The Font sheet's first row and the family picker are
   titled "Font family" (`STR_READER_FONT_FAMILY`); the tile and sheet stay

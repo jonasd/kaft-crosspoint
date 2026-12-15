@@ -38,6 +38,19 @@ void kaftReaderSliderRects(const GfxRenderer& r, const Rect& rc, Rect& minus, Re
 void kaftReaderSlider(const GfxRenderer& r, const Rect& rc, const char* minLabel, const char* maxLabel, int permille,
                       bool divider);
 
+// Number entry for Go to % (Figma 244:15953, 460:76993): a 112 px block holding a 48 px field (32 px
+// round it, 2 px ink border, 8 px radius). The digits are Allo Medium 20 and a 2 px caret follows them;
+// with digits typed a clear button (40 px, the "clear" icon) sits at the field's right end.
+int kaftReaderNumberFieldHeight(const GfxRenderer& r);
+Rect kaftReaderNumberClearRect(const GfxRenderer& r, const Rect& block);
+void kaftReaderNumberField(const GfxRenderer& r, const Rect& block, const char* digits, bool clearable);
+
+// Numeric keypad: 188 px panel, 3 x 4 keys of 40 px, 4 px apart, 8 px padding. Keys in grid order:
+// 1-9, delete, 0, Confirm (index 9, 10, 11). Delete is only drawn with `deleteShown`.
+int kaftReaderKeypadHeight(const GfxRenderer& r);
+Rect kaftReaderKeypadKeyRect(const GfxRenderer& r, const Rect& panel, int key);
+void kaftReaderKeypad(const GfxRenderer& r, const Rect& panel, bool deleteShown, const char* confirmLabel);
+
 // Row: label left (SemiBold 15), value right (secondary). Divider below unless last.
 int kaftReaderRowHeight(const GfxRenderer& r);
 // `child`: a property of the row above: a 24 px arrow icon first, the label at x = 52.
