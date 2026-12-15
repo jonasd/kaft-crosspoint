@@ -47,7 +47,7 @@ struct Band {
 // title row and the bottom padding. `withDivider` false leaves the line out (the
 // Library home); the row keeps its place.
 Band drawBand(const KaftTheme& theme, const GfxRenderer& r, const Rect& rect, const int belowDesign = 0,
-              const bool withDivider = true) {
+              const bool withDivider = true, const int padDesign = 12) {
   int t, right, b, left;
   r.getOrientedViewableTRBL(&t, &right, &b, &left);
   const int shift = BaseTheme::HEADER_STATUS_TOP - UITheme::getInstance().getMetrics().topPadding;
@@ -61,7 +61,7 @@ Band drawBand(const KaftTheme& theme, const GfxRenderer& r, const Rect& rect, co
   if (withDivider) kaftGrayFill(r, rect.x, bottom - divider, rect.width, divider, DIVIDER_LEVEL);
   const int height = D(r, CONTENT);
   return Band{rect.x + left + D(r, 16), rect.x + rect.width - right - D(r, 8),
-              bottom - divider - D(r, 12) - D(r, belowDesign) - height, height};
+              bottom - divider - D(r, padDesign) - D(r, belowDesign) - height, height};
 }
 
 void drawFit(const GfxRenderer& r, const int x, const int y, const char* text, const int maxW) {
@@ -142,13 +142,13 @@ void KaftTheme::drawHeader(const GfxRenderer& renderer, Rect rect, const char* t
     BaseTheme::drawHeader(renderer, rect, title, subtitle, backButton);
     return;
   }
-  drawTitleRow(renderer, drawBand(*this, renderer, rect), title, subtitle, backButton, 0);
+  drawTitleRow(renderer, drawBand(*this, renderer, rect, 0, true, 8), title, subtitle, backButton, 0);
 }
 
 // The reader sub-header's value style (16 SemiBold, secondary gray), ending 16
 // design px from the edge like the row values below it.
 void KaftTheme::drawValueHeader(const GfxRenderer& r, Rect rect, const char* title, const char* value) const {
-  const Band band = drawBand(*this, r, rect);
+  const Band band = drawBand(*this, r, rect, 0, true, 8);
   const int w = r.getTextWidth(UI_HEADING_FONT_ID, value, BOLD);
   const int h = r.getLineHeight(UI_HEADING_FONT_ID);
   const int x = band.x1 - D(r, 8) - w;
@@ -198,10 +198,22 @@ int KaftTheme::segmentedHeaderHeight(const GfxRenderer& renderer) const {
   return UITheme::getInstance().getMetrics().headerHeight + D(renderer, FILTER_ROW + FILTER_GAP);
 }
 
+// Book details (Figma 456:70050): a 40 px control 8 px under the title row, in a 48 px slot.
+namespace {
+constexpr int TALL_CONTROL = 40;
+constexpr int TALL_GAP = 12;                         // title row to the control (Figma slot at y=52)
+constexpr int TALL_BELOW = TALL_GAP + TALL_CONTROL;  // title row to the control's bottom edge
+constexpr int TALL_EXTRA = 56;                       // Figma: 105 px header less the 49 px plain one
+}  // namespace
+
+int KaftTheme::tallSegmentedHeaderHeight(const GfxRenderer& renderer) const {
+  return UITheme::getInstance().getMetrics().headerHeight + D(renderer, TALL_EXTRA);
+}
+
 void KaftTheme::drawSegmentedHeader(const GfxRenderer& r, Rect rect, const SegmentedHeaderSpec& spec,
                                     SegmentedHeaderLayout& layout) const {
   layout = SegmentedHeaderLayout();
-  const Band band = drawBand(*this, r, rect, FILTER_ROW + FILTER_GAP);
+  const Band band = drawBand(*this, r, rect, spec.tall ? TALL_BELOW : FILTER_ROW + FILTER_GAP, true, 12);
 
   // Actions, right-aligned: refresh, search, online; 40 px boxes with a 24 px icon.
   const int box = D(r, CONTENT);
@@ -222,14 +234,15 @@ void KaftTheme::drawSegmentedHeader(const GfxRenderer& r, Rect rect, const Segme
   r.getOrientedViewableTRBL(&t, &right, &b, &left);
   const int x0 = rect.x + left + D(r, 16);
   const int width = rect.x + rect.width - right - D(r, 16) - x0;
-  drawSegments(r, x0, band.top + band.height + D(r, FILTER_GAP), width, 32, spec, layout);
+  drawSegments(r, x0, band.top + band.height + D(r, spec.tall ? TALL_GAP : FILTER_GAP), width,
+               spec.tall ? TALL_CONTROL : 32, spec, layout);
 }
 
 // Catalog screens: the Header title row with back, plus a 40 px search box at the right.
 bool KaftTheme::drawSearchHeader(const GfxRenderer& r, Rect rect, const char* title, const bool search,
                                  Rect& searchHit) const {
   searchHit = Rect();
-  const Band band = drawBand(*this, r, rect);
+  const Band band = drawBand(*this, r, rect, 0, true, 8);
   int reserve = 0;
   if (search) {
     const int box = D(r, CONTENT);
@@ -250,7 +263,7 @@ bool KaftTheme::drawSearchHeader(const GfxRenderer& r, Rect rect, const char* ti
 void KaftTheme::drawLibraryHeader(const GfxRenderer& r, Rect rect, const char* title, const bool divider,
                                   LibraryHeaderLayout& layout) const {
   layout = LibraryHeaderLayout();
-  const Band band = drawBand(*this, r, rect, 0, divider);
+  const Band band = drawBand(*this, r, rect, 0, divider, 8);
   const int box = D(r, CONTENT);
   const int icon = D(r, 24);
   const int logoX = band.x0 - D(r, 16) + D(r, 8);
@@ -290,56 +303,104 @@ void KaftTheme::drawSegmentedFooter(const GfxRenderer& r, Rect rect, const Segme
   drawSegments(r, rect.x + left + pad, rect.y + pad, rect.width - left - right - 2 * pad, FOOTER_CONTROL, spec, layout);
 }
 
-void KaftTheme::drawBreadcrumbHeader(const GfxRenderer& r, Rect rect, const char* root, const char* path,
-                                     BreadcrumbLayout& layout) const {
-  layout.count = 0;
-  Band band = drawBand(*this, r, rect);
-  // Back first, then the path from x=52 like any titled header. A tap on the
-  // box is routed as Back by HeaderBackTapTarget.
-  band.x0 = drawBackBox(r, band, true);
-  const int textY = band.textTop(r, TITLE_FONT);
-  const int chevron = D(r, CHEVRON);
-  const int step = D(r, SEGMENT_GAP) + chevron + D(r, CHEVRON_GAP);  // from a name's end to the next name
+// Figma "Folder: empty" breadcrumb: a 57 design px bar (1 px top border, 16 px padding) of 15 px
+// SemiBold names with an 18 px chevron between them, 8 px either side. Short paths show at
+// their natural width. Otherwise the last name keeps its width, the others share what is left
+// equally and are cut with an ellipsis, and a path of more than five pieces drops its middle
+// folders behind a "more" icon.
+constexpr int CRUMB_BAR = 57;
+constexpr int CRUMB_PAD = 16;
+constexpr int CRUMB_GAP = 8;
+constexpr int CRUMB_SHOWN = 5;  // root, first folder, more, parent, current
 
-  // Measure the whole path: segment count and width.
-  int count = 0;
-  int fullWidth = r.getTextWidth(TITLE_FONT, root, BOLD);
+int KaftTheme::breadcrumbBarHeight(const GfxRenderer& r) const { return D(r, CRUMB_BAR); }
+
+void KaftTheme::drawBreadcrumbBar(const GfxRenderer& r, Rect rect, const char* root, const char* path,
+                                  BreadcrumbLayout& layout) const {
+  layout.count = 0;
+  kaftGrayFill(r, rect.x, rect.y, rect.width, D(r, 1), DIVIDER_LEVEL);
+
+  struct Piece {
+    char text[160] = "";  // empty for the "more" icon
+    int depth = 0;
+    bool more = false;
+  };
+  const auto set = [](Piece& piece, const char* s, const int n, const int depth, const bool more) {
+    const Segment seg(s, n);
+    memcpy(piece.text, seg.text, sizeof(piece.text));
+    piece.depth = depth;
+    piece.more = more;
+  };
+  Piece pieces[BREADCRUMB_MAX_PIECES + 1];
+  set(pieces[0], root, static_cast<int>(strlen(root)), 0, false);
+  int count = 1;
   const char* p = path;
   const char* start;
   int len;
-  while (nextSegment(p, start, len)) {
-    ++count;
-    fullWidth += step + r.getTextWidth(TITLE_FONT, Segment(start, len).text, BOLD);
-  }
-  const bool collapse = count >= 2 && (fullWidth > band.x1 - band.x0 || 1 + count > BREADCRUMB_MAX_PIECES);
-
-  int x = band.x0;
-  const auto piece = [&](const char* text, const int depth, const int maxW) {
-    const int w = std::max(0, std::min(r.getTextWidth(TITLE_FONT, text, BOLD), maxW));
-    drawFit(r, x, textY, text, maxW);
-    if (layout.count < BREADCRUMB_MAX_PIECES) {
-      // Taps get the gap on each side, so neighbours leave no dead space.
-      const int pad = D(r, SEGMENT_GAP) / 2;
-      layout.rect[layout.count] = Rect(x - pad, band.top, w + 2 * pad, band.height);
-      layout.depth[layout.count++] = depth;
-    }
-    x += w;
-  };
-  const auto gap = [&] {
-    x += D(r, SEGMENT_GAP);
-    drawChevron(r, band, x);
-    x += chevron + D(r, CHEVRON_GAP);
-  };
-
-  piece(root, 0, band.x1 - x);
-  if (collapse) {
-    gap();
-    piece("\xe2\x80\xa6", count - 1, band.x1 - x);
-  }
+  int folders = 0;
+  while (nextSegment(p, start, len)) ++folders;
+  const bool collapse = 1 + folders > CRUMB_SHOWN;
   p = path;
   for (int k = 1; nextSegment(p, start, len); ++k) {
-    if (collapse && k < count) continue;
-    gap();
-    piece(Segment(start, len).text, k, band.x1 - x);
+    if (collapse && k == 2) set(pieces[count++], "", 0, folders - 2, true);
+    if (collapse && k >= 2 && k < folders - 1) continue;
+    set(pieces[count++], start, len, k, false);
+  }
+
+  int left, top, right, bottom;
+  r.getOrientedViewableTRBL(&top, &right, &bottom, &left);
+  const int x0 = rect.x + left + D(r, CRUMB_PAD);
+  const int avail = rect.x + rect.width - right - D(r, CRUMB_PAD) - x0;
+  const int chevron = D(r, CHEVRON);
+  const int joint = D(r, CRUMB_GAP) + chevron + D(r, CRUMB_GAP);
+  const int more = D(r, CHEVRON);
+
+  int natural[BREADCRUMB_MAX_PIECES + 1];
+  int total = joint * (count - 1);
+  int flexCount = 0;
+  int fixed = joint * (count - 1);
+  for (int i = 0; i < count; ++i) {
+    natural[i] = pieces[i].more ? more : r.getTextWidth(PILL_FONT, pieces[i].text, BOLD);
+    total += natural[i];
+    if (pieces[i].more || i == count - 1)
+      fixed += natural[i];
+    else
+      ++flexCount;
+  }
+  const bool fits = total <= avail;
+  const int share = flexCount > 0 ? std::max(0, (avail - fixed) / flexCount) : 0;
+
+  const int lineH = r.getLineHeight(PILL_FONT);
+  const int barBody = rect.height - D(r, 1);
+  const int textY = rect.y + D(r, 1) + (barBody - lineH) / 2;
+  const int iconY = rect.y + D(r, 1) + (barBody - chevron) / 2;
+  const int pad = joint / 2;  // taps cover the label and half of each joint, so neighbours leave no dead space
+  int x = x0;
+  for (int i = 0; i < count; ++i) {
+    const bool last = i == count - 1;
+    int w = natural[i];
+    if (!fits && !pieces[i].more && !last) w = share;
+    if (last) w = std::min(w, x0 + avail - x);
+    if (pieces[i].more) {
+      drawMaskIcon(r, icon_k_more.ink, KAFT_ICON_SRC, KAFT_ICON_SRC, true, x, iconY, chevron, chevron, true,
+                   MASK_SECONDARY_LEVEL);
+    } else {
+      const std::string shown = r.truncatedText(PILL_FONT, pieces[i].text, w, BOLD);
+      r.drawText(PILL_FONT, x, textY, shown.c_str(), true, BOLD);
+    }
+    if (layout.count < BREADCRUMB_MAX_PIECES) {
+      // The ends reach the bar's edges; the bar is 57 design px tall, above the 40 px minimum.
+      const int hitLeft = i == 0 ? rect.x : x - pad;
+      const int hitRight = last ? rect.x + rect.width : x + w + pad;
+      layout.rect[layout.count] = Rect(hitLeft, rect.y, hitRight - hitLeft, rect.height);
+      layout.depth[layout.count++] = pieces[i].depth;
+    }
+    x += w;
+    if (!last) {
+      x += D(r, CRUMB_GAP);
+      drawMaskIcon(r, icon_k_chevronRight.ink, KAFT_ICON_SRC, KAFT_ICON_SRC, true, x, iconY, chevron, chevron, true,
+                   MASK_SECONDARY_LEVEL);
+      x += chevron + D(r, CRUMB_GAP);
+    }
   }
 }

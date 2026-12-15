@@ -177,7 +177,8 @@ enum UIIcon {
   FileImage,
   FileFont,
   FileOther,
-  KaftMark  // the built-in font's mark in font lists (Kaft logo)
+  KaftMark,     // the built-in font's mark in font lists (Kaft logo)
+  BookInSeries  // Kaft: the indented "Book in series" row of Book details
 };
 
 // Default theme implementation (Classic Theme)
@@ -447,20 +448,21 @@ class BaseTheme {
   virtual int keyboardPanelHeight(const GfxRenderer&, int /*rows*/) const { return 0; }
   virtual void drawKeyboard(const GfxRenderer&, const freeink::ui::Rect& /*panel*/, const KeyboardDrawSpec&,
                             freeink::ui::InteractionSink& /*interactions*/) const {}
-  // Designed header for a folder path ("Root > a > b"). A theme that returns
-  // true from hasBreadcrumbHeader() draws it, in the header band like
-  // drawHeader; the caller keeps the actions. `path` is "/" or "/a/b".
-  // drawBreadcrumbHeader fills `layout` with what it drew: a tap on piece i
-  // means "keep the first depth[i] folders of the path".
+  // Designed bar for a folder path ("Root > a > b"), at the bottom of the file
+  // browser. A theme that returns true from hasBreadcrumbBar() draws it in a
+  // band breadcrumbBarHeight() tall; the header then shows only the folder's name.
+  // `path` is "/" or "/a/b". drawBreadcrumbBar fills `layout` with what it drew:
+  // a tap on piece i means "keep the first depth[i] folders of the path".
   static constexpr int BREADCRUMB_MAX_PIECES = 8;
   struct BreadcrumbLayout {
     int count = 0;
     Rect rect[BREADCRUMB_MAX_PIECES];
     int depth[BREADCRUMB_MAX_PIECES] = {};
   };
-  virtual bool hasBreadcrumbHeader() const { return false; }
-  virtual void drawBreadcrumbHeader(const GfxRenderer&, Rect, const char* /*root*/, const char* /*path*/,
-                                    BreadcrumbLayout& layout) const {
+  virtual bool hasBreadcrumbBar() const { return false; }
+  virtual int breadcrumbBarHeight(const GfxRenderer&) const { return 0; }
+  virtual void drawBreadcrumbBar(const GfxRenderer&, Rect, const char* /*root*/, const char* /*path*/,
+                                 BreadcrumbLayout& layout) const {
     layout.count = 0;
   }
   // false = root screens of the tab bar draw no back button in the header.
@@ -481,6 +483,7 @@ class BaseTheme {
     bool online = false;  // online catalogs (OPDS)
     bool back = false;
     bool topDivider = false;  // footer: a divider along its top edge
+    bool tall = false;        // header: a 40 px control (Book details) instead of the 32 px one
   };
   struct SegmentedHeaderLayout {
     Rect refresh;
@@ -490,6 +493,8 @@ class BaseTheme {
     int count = 0;
   };
   virtual bool hasSegmentedHeader() const { return false; }
+  // Header height with a `tall` segmented control (SegmentedHeaderSpec::tall).
+  virtual int tallSegmentedHeaderHeight(const GfxRenderer& r) const { return segmentedHeaderHeight(r); }
   virtual int segmentedHeaderHeight(const GfxRenderer&) const { return 0; }
   virtual void drawSegmentedHeader(const GfxRenderer&, Rect, const SegmentedHeaderSpec&,
                                    SegmentedHeaderLayout& layout) const {
@@ -553,6 +558,10 @@ class BaseTheme {
                                 ReadingShelfLayout& layout) const {
     layout = ReadingShelfLayout();
   }
+  // An empty Library tab: a 96 px icon, a title and one line of help, centred in `area`.
+  enum class EmptyIcon : uint8_t { Unread, Finished, Book, File };
+  virtual void drawEmptyState(GfxRenderer&, Rect /*area*/, EmptyIcon, const char* /*title*/,
+                              const char* /*body*/) const {}
   // Designed list rows. A theme that returns true from hasRowList() sizes and
   // draws each row (full width, divider included); UiListActivity keeps the
   // viewport, hit rects and swipe-to-delete.

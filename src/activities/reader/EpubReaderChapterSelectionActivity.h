@@ -5,25 +5,15 @@
 #include <string>
 
 #include "activities/UiListActivity.h"
+#include "activities/reader/TocRowWindow.h"
 
 class EpubReaderChapterSelectionActivity final : public UiListActivity {
   std::shared_ptr<Epub> epub;
   int currentTocIndex = 0;
 
-  // Windowed row buffers: TOC entries are SD-backed (BookMetadataCache LUT
-  // reads), so only the rows around the viewport are materialized. A
-  // several-hundred-entry TOC (547 in a large collection) built up front cost
-  // ~60KB of labels + ListItems — starving the CJK glyph arena into
-  // SD-per-repaint — for rows that were never drawn. The window follows
-  // nav.top via itemsWindowFirst (see fui::ListProps); refreshing it also
-  // batch-prewarms the window's fallback glyphs, so each page of the list
-  // pays one bounded SD pass and repaints stay RAM-only.
-  static constexpr int TOC_WINDOW = 24;
-  std::string windowLabels[TOC_WINDOW];
-  freeink::ui::ListItem windowItems[TOC_WINDOW];
-  int windowStart = -1;
-  int windowCount = 0;
-  void refreshTocWindow(int start);
+  // Windowed rows: the window follows nav.top via itemsWindowFirst (see fui::ListProps), and refreshing it
+  // also batch-prewarms the window's fallback glyphs (see TocRowWindow).
+  TocRowWindow window;
 
   // Header X. It returns with no result, so the reader closes the menu and
   // goes back to the book (Back cancels and reopens the menu instead).

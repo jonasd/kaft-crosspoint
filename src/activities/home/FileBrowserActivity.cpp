@@ -590,12 +590,12 @@ UIIcon FileBrowserActivity::rowIcon(const int index) const {
   return UIIcon::FileOther;
 }
 
-bool FileBrowserActivity::pathInHeader() const { return mode == Mode::Books && GUI.hasBreadcrumbHeader(); }
+bool FileBrowserActivity::pathInBar() const { return mode == Mode::Books && GUI.hasBreadcrumbBar(); }
 
 bool FileBrowserActivity::handleBreadcrumbTap() {
   int x = 0;
   int y = 0;
-  if (!pathInHeader() || !mappedInput.wasScreenTapped(x, y)) return false;
+  if (!pathInBar() || !mappedInput.wasScreenTapped(x, y)) return false;
   std::string target;
   {
     // The render task writes `crumbs` while it draws the header.
@@ -689,15 +689,20 @@ std::string getFileExtension(const std::string& filename) {
 void FileBrowserActivity::buildScreen(UiScreen& screen) {
   const auto& metrics = UITheme::getInstance().getMetrics();
   // Content below the GUI.drawHeader band, above the button hints.
+  int bottomInset = listBottomInset();
+  if (pathInBar()) {
+    const Rect content = UITheme::getContentArea(renderer);
+    bottomInset += renderer.getScreenHeight() - (content.y + content.height) + GUI.breadcrumbBarHeight(renderer);
+  }
   screen.setContentMarginFromScreen(fui::Insets{static_cast<int16_t>(metrics.topPadding + metrics.headerHeight), 0,
-                                                static_cast<int16_t>(listBottomInset()), 0});
+                                                static_cast<int16_t>(bottomInset), 0});
   fui::ListProps props;
   const bool themed = prepareThemedRows(props);
   if (!themed) screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
 
   // Full path band at the bottom: separator on top, left-truncated so the
   // deepest directory stays visible.
-  if (!pathInHeader()) {
+  if (!pathInBar()) {
     const int pathLineHeight = renderer.getLineHeight(SMALL_FONT_ID);
     const fui::Rect band = screen.takeBottom(static_cast<int16_t>(pathLineHeight + metrics.verticalSpacing));
     screen.target().fill(fui::Rect{band.x, band.y, band.width, 3}, fui::Paint::solid(fui::Color::Black));
@@ -725,6 +730,7 @@ void FileBrowserActivity::buildScreen(UiScreen& screen) {
   }
 
   if (files.empty()) {
+    if (pathInBar()) return;  // drawChrome draws the empty message
     screen.centeredText(mode == Mode::PickFirmware ? tr(STR_NO_BIN_FILES) : tr(STR_NO_FILES_FOUND),
                         screen.theme().bodyText);
     return;
@@ -760,11 +766,6 @@ void FileBrowserActivity::drawChrome() {
   const auto pageWidth = renderer.getScreenWidth();
   const auto& metrics = UITheme::getInstance().getMetrics();
   const Rect band{0, metrics.topPadding, pageWidth, metrics.headerHeight};
-  if (pathInHeader()) {
-    GUI.drawBreadcrumbHeader(renderer, band, tr(STR_SD_CARD), basepath.c_str(), crumbs);
-    return;
-  }
-
   std::string folderName =
       (mode == Mode::PickFirmware)
           ? std::string(tr(STR_SELECT_FIRMWARE_FILE))
@@ -772,10 +773,26 @@ void FileBrowserActivity::drawChrome() {
   // Header via GUI.drawHeader (already FreeInkUI-themed) for the battery
   // indicator; the rest of the screen renders through the app.
   GUI.drawHeader(renderer, band, folderName.c_str());
+
+  if (pathInBar()) {
+    // The path bar sits on the bottom edge of the content; an empty folder shows its message
+    // between the header and the bar.
+    const Rect content = UITheme::getContentArea(renderer);
+    const int barH = GUI.breadcrumbBarHeight(renderer);
+    const int hints = UITheme::getInstance().getMetrics().buttonHintsHeight;  // 0 on touch boards
+    const int barY = content.y + content.height - hints - barH;
+    GUI.drawBreadcrumbBar(renderer, Rect{0, barY, pageWidth, barH}, tr(STR_SD_CARD), basepath.c_str(), crumbs);
+    if (files.empty()) {
+      const int top = metrics.topPadding + metrics.headerHeight;
+      GUI.drawEmptyState(renderer, Rect{content.x, top, content.width, barY - top}, BaseTheme::EmptyIcon::File,
+                         tr(STR_NO_FILES_FOUND), nullptr);
+    }
+  }
 }
 
 void FileBrowserActivity::drawFooter() {
-  const char* backLabel = (basepath == "/") ? (mode == Mode::PickFirmware || closeToCaller ? tr(STR_BACK) : tr(STR_HOME)) : tr(STR_BACK);
+  const char* backLabel =
+      (basepath == "/") ? (mode == Mode::PickFirmware || closeToCaller ? tr(STR_BACK) : tr(STR_HOME)) : tr(STR_BACK);
   // In PickFirmware mode, Confirm on a .bin returns the path to the caller (not "open"); show
   // STR_SELECT instead. Directories in the same picker still descend, so keep STR_OPEN there.
   const bool selectingFirmwareFile = mode == Mode::PickFirmware && !files.empty() && nav.selected >= 0 &&

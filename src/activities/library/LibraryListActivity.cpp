@@ -25,8 +25,8 @@
 #include "ReadStateStore.h"
 #include "RecentBooksStore.h"
 #include "activities/ActivityManager.h"
+#include "activities/library/BookDetailsActivity.h"
 #include "activities/util/ConfirmationActivity.h"
-#include "activities/util/DetailsActivity.h"
 #include "activities/util/FrontlightPanelActivity.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/FocusVisibility.h"
@@ -1358,7 +1358,7 @@ void LibraryListActivity::buildScreen(UiScreen& screen) {
     if (filterFailed) {
       message = tr(STR_LIBRARY_SEARCH_UNAVAILABLE);
     } else if (kaft) {
-      message = activeTab() == UNREAD_TAB ? tr(STR_LIBRARY_NO_UNREAD) : tr(STR_LIBRARY_NO_FINISHED);
+      return;  // drawKaftChrome() draws the designed empty screen
     } else if (openedOnly() && index.bookCount() > 0) {
       message = tr(STR_LIBRARY_NO_OPENED);
     } else if (query.empty()) {
@@ -1759,14 +1759,7 @@ void LibraryListActivity::showBookSheet(const std::string& path, const std::stri
 
 void LibraryListActivity::openBookDetails(const std::string& title, const std::string& author,
                                           const std::string& path) {
-  DetailsSpec spec;
-  spec.header = tr(STR_BOOK_DETAILS);
-  spec.title = title;
-  spec.author = author;
-  const size_t slash = path.find_last_of('/');
-  spec.metadata = slash == std::string::npos ? path : path.substr(slash + 1);
-  spec.actionLabel = tr(STR_DONE);
-  auto details = makeUniqueNoThrow<DetailsActivity>(renderer, mappedInput, std::move(spec));
+  auto details = makeUniqueNoThrow<BookDetailsActivity>(renderer, mappedInput, path, title, author);
   if (!details) {
     LOG_ERR("LIB", "OOM: book details");
     return;
@@ -1957,6 +1950,14 @@ void LibraryListActivity::drawKaftChrome() {
 
   if (!readingTab()) {
     shelfHits = BaseTheme::ReadingShelfLayout();
+    if (bookRowCount() == 0 && !filterFailed) {
+      const int top = metrics.topPadding + headerH;
+      const bool unread = activeTab() == UNREAD_TAB;
+      GUI.drawEmptyState(renderer, Rect{content.x, top, content.width, footerY - top},
+                         unread ? BaseTheme::EmptyIcon::Unread : BaseTheme::EmptyIcon::Finished,
+                         unread ? tr(STR_LIBRARY_NO_UNREAD) : tr(STR_LIBRARY_NO_FINISHED),
+                         unread ? tr(STR_LIBRARY_NO_UNREAD_BODY) : tr(STR_LIBRARY_NO_FINISHED_BODY));
+    }
     return;
   }
   const auto& books = RECENT_BOOKS.getBooks();

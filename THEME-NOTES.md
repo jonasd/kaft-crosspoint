@@ -121,10 +121,13 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   Library home title also starts at 52, after the logo box. OPDS catalog
   screens use `drawSearchHeader` (the same title row with a 40 px search box
   at the right). With no tab bar, the old tab roots
-  (Settings, Transfer) draw a back arrow home (`BaseTheme::tabRootsHaveBack`). The file browser shows its path there as a
-  breadcrumb ("SD card > … > folder", `hasBreadcrumbHeader` /
-  `drawBreadcrumbHeader`); tapping an ancestor opens it, and the old path band
-  at the bottom is gone.
+  (Settings, Transfer) draw a back arrow home (`BaseTheme::tabRootsHaveBack`). The file browser's header shows only the
+  current folder's name; the path is a breadcrumb bar at the bottom (Figma "Folder: empty",
+  `hasBreadcrumbBar` / `drawBreadcrumbBar`, 57 px, 15 px SemiBold names with chevrons). A path that
+  fits shows at natural width; a longer one keeps the last name whole and gives the others equal
+  shares, cut with "…"; more than five pieces drop the middle folders behind a "more" icon (a tap
+  on it opens the nearest hidden folder). Tapping an ancestor opens it. An empty folder shows the
+  96 px file icon and "No files found" (`EmptyIcon::File`).
 - Library home (Figma "Library — reading now"): on Kaft the Library is the
   home screen (`ActivityManager::goHome`; `HomeActivity` is removed). `BaseTheme`
   hooks `hasLibraryHeader` / `drawLibraryHeader` (logo, "Kaft", frontlight,
@@ -179,6 +182,31 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
 - A gray frame the panel fails to draw is drawn again
   (`GfxRenderer::displayGrayFrame`). Without this the black-and-white
   fallback showed every gray as solid black over a half-finished refresh.
+- Empty Library tabs (Figma "Unread: empty", "Finished: empty", "Reading: nothing opened yet"):
+  `BaseTheme::drawEmptyState` / `KaftTheme::drawEmptyState` (`kaft/KaftLibrary.cpp`) draw a 96 px
+  icon (tertiary gray, `components/icons/emptyStateIcons.h`, from `assets/kaft/icons/empty-*.svg`),
+  an 18 px SemiBold title and a 14 px line in text/secondary, centred in the area between the title
+  row and the bottom band. `LibraryListActivity::drawKaftChrome` calls it for Unread and Finished
+  with no books, and the Reading shelf's `NothingReading` mode uses it. "Welcome" (no books on the
+  card at all) is unchanged.
+- Book details (Figma "Book details"): `activities/library/BookDetailsActivity`, a
+  `UiListActivity` of themed rows (the same "List Item" rows as Settings, value in Medium), opened
+  from the book sheet. One row per fact the book has; rows with no value are left out: Title,
+  Author, Status (Unread / "Reading (34%)" / Finished, the Reading shelf's page estimate),
+  File name, then for EPUBs from `Epub::loadSyncMetadata` (read once in `onEnter`): Language
+  (`Epub::SyncMetadata::language`, shown with the UI language list's name when it has one), Series,
+  an indented "Book in series" row (`UIIcon::BookInSeries`, gray `child-tertiary` icon), ISBN, ASIN.
+  The book does not say how many books its series has, so "Book in series" shows the position only
+  ("1", not "1 of 4"). The Information / Chapters control is the header's second row
+  (`SegmentedHeaderSpec::tall`, `tallSegmentedHeaderHeight`: a 105 px header, 40 px control at
+  y=52, rows from y=147). Chapters swaps the rows for the book's chapter list, built by
+  `TocRowWindow` (`activities/reader/`), the same row builder the reader's chapter list uses; the
+  rows do nothing when tapped. The first visit loads the book (building its cache if it has none).
+- Header spacing follows the Figma "Header" component: status bar 42 px, then a 49 px header
+  (title row 40, 8 below it, divider), so the divider sits at y=91 (`headerHeight` 111,
+  `drawBand`'s `padDesign`). This moved every Kaft titled screen up about 11 design px. The
+  segmented header keeps its old 12 px pad, so its title row moved up by the same amount as the
+  divider. The "Folder: empty" frame was left alone.
 - Scrolling full-screen lists (owner's call: only sheets that cover part of
   the screen turn pages). A swipe scrolls as far as the finger moved, in whole
   rows, at least one and at most a screenful (`UiListActivity::swipeRows`,
@@ -435,7 +463,7 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   Controls, Library and Connectivity. Browse files is the first row of Settings
   (see "Settings screens" below) and the only way into the file browser on touch. It opens the file browser as a child of
   Settings (`closeToCaller`), so Back at the root returns to Settings. The
-  breadcrumb header draws the Figma back box at x=8 and the path from x=52
+  header draws the Figma back box at x=8 and the title from x=52
   (`drawBackBox` in `kaft/KaftHeader.cpp`); a tap on the box is a Back press.
   The Status bar settings screen (`StatusBarSettingsActivity`) is removed; those
   settings stay in the shared list and on the web page, and move into the reader
