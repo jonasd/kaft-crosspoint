@@ -762,6 +762,10 @@ The file for the Flash Tools page is
 bootloader and partition table; do not give it `bootloader.bin` or
 `partitions.bin`.
 
+GitHub builds the same firmware on every push to `theme` ("Kaft build check",
+`.github/workflows/kaft-ci.yml`) and keeps it as a workflow artifact for 7
+days. CrossPoint's own `ci.yml` is left as upstream wrote it.
+
 ## Run the desktop preview
 
 ```bash

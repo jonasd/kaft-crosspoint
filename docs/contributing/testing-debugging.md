@@ -44,5 +44,5 @@ python3 scripts/debugging_monitor.py
 
 ## Common troubleshooting references
 
-- [User Guide troubleshooting section](../../USER_GUIDE.md#7-troubleshooting-issues--escaping-bootloop)
+- [Kaft guide: when something goes wrong](../../USER_GUIDE.md#when-something-goes-wrong)
 - [Webserver troubleshooting](../troubleshooting.md)
