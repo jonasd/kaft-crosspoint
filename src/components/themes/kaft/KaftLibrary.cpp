@@ -326,6 +326,9 @@ void KaftTheme::drawReadingShelf(GfxRenderer& renderer, const Rect area, const R
         const int bh = bw > 0 ? renderer.bitmapHeight(bitmap) : 0;
         if (bw > 0 && bh > 0) {
           const Rect art = place(bw, bh);
+          // drawBitmap only draws ink and, in dark mode, then flips the whole
+          // rect. Clear it first so a cover overlapping another one is opaque.
+          renderer.fillRect(art.x, art.y, art.width, art.height, false);
           const bool drawn = renderer.drawBitmap(bitmap, art.x, art.y, art.width, art.height);
           file.close();
           if (drawn) return tone(art);

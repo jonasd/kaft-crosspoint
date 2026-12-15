@@ -108,6 +108,10 @@ bool ScreenshotUtil::saveFramebufferAsBmp(const char* filename, const GfxRendere
     return false;
   }
 
+  // The file is the whole panel in panel pixels. Under a board UI scale the
+  // screen size is in scaled UI units, which would crop it to the top-left.
+  const GfxRenderer::PhysicalScope physical(renderer);
+
   const int width = renderer.getScreenWidth();
   const int height = renderer.getScreenHeight();
   const int panelWidth = renderer.getDisplayWidth();
