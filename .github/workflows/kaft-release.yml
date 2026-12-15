@@ -1,9 +1,11 @@
 name: Kaft release
 
-# Build the Kaft firmware and attach it to a release when the release is
-# published. The release tag must equal [kaft] version in platformio.ini
-# (for example 0.1.0, no "v"): the device's updater looks for
-# kaft-<tag>-metalio_eink4_plus.bin (src/network/OtaUpdater.cpp).
+# Build the Kaft firmware for each device and attach it to a release when the
+# release is published. The release tag must equal [kaft] version in
+# platformio.ini (for example 0.1.0, no "v"): each device's updater looks for
+# kaft-<tag>-<board>.bin, where <board> is its board tag
+# (src/network/OtaUpdater.cpp, src/network/FirmwareBoardTag.cpp). The board
+# tags equal the PlatformIO env names below.
 #
 # Run it by hand (Actions > Kaft release > Run workflow) to test the build;
 # that run keeps the firmware as a workflow artifact and touches no release.
@@ -16,14 +18,18 @@ on:
 permissions:
   contents: read
 
-env:
-  PIO_ENV: metalio_eink4_plus
-
 jobs:
   build:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    strategy:
+      # One device failing must not hold back the other's file.
+      fail-fast: false
+      matrix:
+        pio_env: [metalio_eink4_plus, x4pro]
+    env:
+      PIO_ENV: ${{ matrix.pio_env }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -45,6 +51,8 @@ jobs:
             exit 1
           fi
           echo "asset=kaft-${version}-${PIO_ENV}.bin" >> "$GITHUB_OUTPUT"
+          # Each device builds on its own platform, so its notices differ.
+          echo "license=LICENSE-${PIO_ENV}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-python@v6
         with:
@@ -82,7 +90,7 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           cp ".pio/build/${PIO_ENV}/firmware.bin" "dist/${{ steps.version.outputs.asset }}"
-          python3 scripts/build_release_license.py --env "$PIO_ENV" --output dist/LICENSE
+          python3 scripts/build_release_license.py --env "$PIO_ENV" --output "dist/${{ steps.version.outputs.license }}"
 
       - name: Keep the firmware as a workflow artifact
         if: github.event_name == 'workflow_dispatch'
@@ -98,5 +106,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
-          gh release upload "$RELEASE_TAG" "dist/${{ steps.version.outputs.asset }}" dist/LICENSE \
+          gh release upload "$RELEASE_TAG" "dist/${{ steps.version.outputs.asset }}" \
+            "dist/${{ steps.version.outputs.license }}" \
             --repo "$GITHUB_REPOSITORY" --clobber
