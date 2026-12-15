@@ -21,6 +21,7 @@ class Epub {
     std::string asin;
     std::string series;
     std::optional<float> seriesIndex;
+    std::string language;  // the book's dc:language, as written
   };
 
  private:

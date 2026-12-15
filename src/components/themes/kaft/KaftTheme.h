@@ -19,8 +19,8 @@ constexpr ThemeMetrics values = {.batteryWidth = 16,
                                  // Title row centring: the status bar (67) less the title frame's
                                  // 16 design px bottom padding (21), less topPadding.
                                  .batteryBarHeight = 36,
-                                 // Status bar 50 + title row 52 + divider 1 design px, less topPadding.
-                                 .headerHeight = 127,
+                                 // Figma Header: status bar 42 + header 49 design px (title row 40, 8 below, divider 1), less topPadding.
+                                 .headerHeight = 111,
                                  .verticalSpacing = 16,
                                  .previewPadding = 12,
                                  .previewHeightPercent = 30,
@@ -135,12 +135,14 @@ class KaftTheme : public BaseTheme {
   void drawHeader(const GfxRenderer& renderer, Rect rect, const char* title, const char* subtitle = nullptr,
                   bool backButton = true) const override;
   void drawValueHeader(const GfxRenderer& renderer, Rect rect, const char* title, const char* value) const override;
-  bool hasBreadcrumbHeader() const override { return true; }
-  void drawBreadcrumbHeader(const GfxRenderer& renderer, Rect rect, const char* root, const char* path,
-                            BreadcrumbLayout& layout) const override;
+  bool hasBreadcrumbBar() const override { return true; }
+  int breadcrumbBarHeight(const GfxRenderer& renderer) const override;
+  void drawBreadcrumbBar(const GfxRenderer& renderer, Rect rect, const char* root, const char* path,
+                         BreadcrumbLayout& layout) const override;
   bool tabRootsHaveBack() const override { return true; }
   bool hasSegmentedHeader() const override { return true; }
   int segmentedHeaderHeight(const GfxRenderer& renderer) const override;
+  int tallSegmentedHeaderHeight(const GfxRenderer& renderer) const override;
   void drawSegmentedHeader(const GfxRenderer& renderer, Rect rect, const SegmentedHeaderSpec& spec,
                            SegmentedHeaderLayout& layout) const override;
   bool drawSearchHeader(const GfxRenderer& renderer, Rect rect, const char* title, bool search,
@@ -157,6 +159,8 @@ class KaftTheme : public BaseTheme {
   void releaseReadingShelf() const override;
   void drawReadingShelf(GfxRenderer& renderer, Rect area, const ReadingShelfSpec& spec,
                         ReadingShelfLayout& layout) const override;
+  void drawEmptyState(GfxRenderer& renderer, Rect area, EmptyIcon icon, const char* title,
+                      const char* body) const override;
   bool hasRowList() const override { return true; }
   int rowListMinHeight(const GfxRenderer& renderer) const override;
   int rowListHeight(const GfxRenderer& renderer, const ListRowSpec& spec, int width) const override;

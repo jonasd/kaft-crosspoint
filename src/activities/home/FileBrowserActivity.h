@@ -72,13 +72,13 @@ class FileBrowserActivity final : public UiListActivity {
   void drawChrome() override;
   void drawFooter() override;
   void activateSelected();
-  // Themes with a breadcrumb header show the path there instead of at the bottom.
-  bool pathInHeader() const;
-  // A tap on an ancestor in the header breadcrumb opens that folder.
+  // Themes with a breadcrumb bar draw the path there; the header shows the folder's name.
+  bool pathInBar() const;
+  // A tap on an ancestor in the breadcrumb bar opens that folder.
   bool handleBreadcrumbTap();
   // Opens `path`; the folder we came from is selected when it is below it.
   void showFolder(const std::string& path);
-  // Header breadcrumb as last drawn (render task writes, loop task reads).
+  // Breadcrumb bar as last drawn (render task writes, loop task reads).
   BaseTheme::BreadcrumbLayout crumbs;
 
   // Data loading

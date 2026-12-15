@@ -756,6 +756,7 @@ bool Epub::loadSyncMetadata(SyncMetadata& metadata) {
   metadata.asin = std::move(parser.asin);
   metadata.series = std::move(parser.series);
   metadata.seriesIndex = parser.seriesIndex;
+  metadata.language = std::move(parser.language);
   return true;
 }
 

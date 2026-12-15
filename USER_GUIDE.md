@@ -72,8 +72,9 @@ button. It shows the cover of your book while it sleeps. To show something else,
 ## Settings
 
 - **System**: language, keyboards, clock, updates and about.
-- **Display**: auto warmth, interface font and text size, battery, sleep and
-  screen refresh.
+- **Display**: auto warmth, interface font and text size, battery, sleep,
+  screen refresh and screen offset. Use Screen offset when the screen is not
+  centered in its case: move each edge until it lines up.
 - **Controls**: what each button does, including the power button, and
   vibration.
 - **Library**: book details and refreshing the library.

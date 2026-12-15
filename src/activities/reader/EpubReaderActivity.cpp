@@ -3031,9 +3031,18 @@ enum MenuId : int {
   ID_BACK,
   ID_CHAPTERS,
   ID_GO_TO_PERCENT,
-  ID_PERCENT_MINUS,
-  ID_PERCENT_PLUS,
-  ID_PERCENT_TRACK,
+  ID_PERCENT_KEY_0,  // ten consecutive ids: the keypad routes ID_PERCENT_KEY_0 + digit
+  ID_PERCENT_KEY_1,
+  ID_PERCENT_KEY_2,
+  ID_PERCENT_KEY_3,
+  ID_PERCENT_KEY_4,
+  ID_PERCENT_KEY_5,
+  ID_PERCENT_KEY_6,
+  ID_PERCENT_KEY_7,
+  ID_PERCENT_KEY_8,
+  ID_PERCENT_KEY_9,
+  ID_PERCENT_DELETE,
+  ID_PERCENT_CLEAR,
   ID_PERCENT_CONFIRM,
   ID_BOOKMARKS,
   ID_CLIPPINGS,
@@ -3809,15 +3818,16 @@ void EpubReaderActivity::buildMenuSheet(ReaderToolbarUi::Sheet& sheet, const int
 
     case Overlay::GoToPercent: {
       back(StrId::STR_GO_TO_PERCENT);
-      sheet.titleValue = std::to_string(goToPercentDraft) + "%";
-      auto& slider = sheet.add(Kind::Slider, ID_PERCENT_MINUS);
-      slider.id2 = ID_PERCENT_PLUS;
-      slider.id3 = ID_PERCENT_TRACK;
-      slider.label = "0%";
-      slider.value = "100%";
-      slider.level = goToPercentDraft * 10;
-      auto& confirm = sheet.add(Kind::Button, ID_PERCENT_CONFIRM);
-      confirm.label = I18N.get(StrId::STR_CONFIRM);
+      sheet.titleValue = std::to_string(bookPercent) + "%";  // where the reader is now
+      const bool typed = goToPercentDraft >= 0;
+      auto& field = sheet.add(Kind::NumberField, ID_PERCENT_CLEAR);
+      if (typed) field.label = std::to_string(goToPercentDraft);
+      field.on = typed;
+      auto& keypad = sheet.add(Kind::Keypad, ID_PERCENT_KEY_0);
+      keypad.id2 = ID_PERCENT_DELETE;
+      keypad.id3 = ID_PERCENT_CONFIRM;
+      keypad.on = typed;
+      keypad.label = I18N.get(StrId::STR_CONFIRM);
       break;
     }
 
@@ -4521,16 +4531,38 @@ void EpubReaderActivity::activateMenuId(const int id) {
       runMenuLeaf(MA::SELECT_CHAPTER);
       return;
     case ID_GO_TO_PERCENT:
-      goToPercentDraft = bookPercentFor(chapterPosition());
+      if (!mappedInput.hasTouch() || renderer.getScreenWidth() > renderer.getScreenHeight()) {
+        // The keypad needs touch and is too tall for landscape: use the slider screen.
+        runMenuLeaf(EpubReaderMenuActivity::MenuAction::GO_TO_PERCENT);
+        return;
+      }
+      goToPercentDraft = -1;  // opens empty; the header shows where the reader is now
       openOverlay(Overlay::GoToPercent);
       return;
-    case ID_PERCENT_MINUS:
-      if (setGoToPercentDraft(goToPercentDraft - 1)) repaintOverlay();
+    case ID_PERCENT_KEY_0:
+    case ID_PERCENT_KEY_1:
+    case ID_PERCENT_KEY_2:
+    case ID_PERCENT_KEY_3:
+    case ID_PERCENT_KEY_4:
+    case ID_PERCENT_KEY_5:
+    case ID_PERCENT_KEY_6:
+    case ID_PERCENT_KEY_7:
+    case ID_PERCENT_KEY_8:
+    case ID_PERCENT_KEY_9:
+      if (typeGoToPercentDigit(id - ID_PERCENT_KEY_0)) repaintOverlay();
       return;
-    case ID_PERCENT_PLUS:
-      if (setGoToPercentDraft(goToPercentDraft + 1)) repaintOverlay();
+    case ID_PERCENT_DELETE:
+      if (goToPercentDraft >= 0) {
+        goToPercentDraft = goToPercentDraft < 10 ? -1 : goToPercentDraft / 10;
+        repaintOverlay();
+      }
       return;
-    case ID_PERCENT_TRACK:
+    case ID_PERCENT_CLEAR:
+      if (goToPercentDraft >= 0) {
+        goToPercentDraft = -1;
+        repaintOverlay();
+      }
+      return;
     case ID_SIZE_TRACK:
     case ID_MARGIN_TRACK:
       return;  // drags come through handleOverlayInput with their position
@@ -4547,6 +4579,7 @@ void EpubReaderActivity::activateMenuId(const int id) {
       setScreenMarginIndex(screenMarginIndexOf(SETTINGS.screenMargin) + 1);
       return;
     case ID_PERCENT_CONFIRM:
+      if (goToPercentDraft < 0) return;  // nothing typed yet
       // Close the menu first: jumpToPercent() re-renders the book.
       closeOverlayToPage();
       jumpToPercent(goToPercentDraft);
@@ -4729,12 +4762,13 @@ void EpubReaderActivity::activateMenuId(const int id) {
   }
 }
 
-// Go to % value, clamped to the book. Only sets the draft: the caller repaints
-// the sheet (a drag repaints once, on lift). Returns true when the value changed.
-bool EpubReaderActivity::setGoToPercentDraft(const int percent) {
-  const int value = std::clamp(percent, 0, 100);
-  if (value == goToPercentDraft) return false;
-  goToPercentDraft = value;
+// Adds a digit to the Go to % draft. Only sets the draft: the caller repaints
+// the sheet. Returns true when the value changed.
+bool EpubReaderActivity::typeGoToPercentDigit(const int digit) {
+  const int next = goToPercentDraft <= 0 ? digit : goToPercentDraft * 10 + digit;  // "0" is replaced, not extended
+  if (next > 100) return false;                                                    // a book has no more than 100%
+  if (next == goToPercentDraft) return false;
+  goToPercentDraft = next;
   return true;
 }
 
@@ -4748,14 +4782,10 @@ void EpubReaderActivity::handleOverlayInput() {
     closeOverlayToPage();  // a tap on the page above the sheet closes the menu
     return;
   }
-  if (routed.id == ID_PERCENT_TRACK || routed.id == ID_SIZE_TRACK || routed.id == ID_MARGIN_TRACK) {
+  if (routed.id == ID_SIZE_TRACK || routed.id == ID_MARGIN_TRACK) {
     // Held frames only move the draft; the sheet changes once, on lift (a tap is a lift too).
     if (routed.permille >= 0) {
-      if (routed.id == ID_PERCENT_TRACK) {
-        setGoToPercentDraft((routed.permille * 100 + 500) / 1000);  // the one Go to % draft
-      } else {
-        sliderDraft = routed.permille;
-      }
+      sliderDraft = routed.permille;
       sliderDirty = true;
     }
     if (routed.released && sliderDirty) commitSliderDraft();

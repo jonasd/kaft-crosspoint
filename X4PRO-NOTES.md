@@ -101,6 +101,17 @@ PLATFORMIO_CORE_DIR=~/.platformio-x4pro pio run -e x4pro
 
 Add `-t upload` to flash. Never run two builds at the same time.
 
+## Releases
+
+The "Kaft release" workflow builds the `x4pro` env next to the Plus and
+attaches `kaft-<version>-x4pro.bin` and `LICENSE-x4pro`. `scripts/git_branch.py`
+gives it the `[kaft]` version, like the Plus. Like the Plus, the env has no
+`CROSSPOINT_WAIT_FOR_USB_SERIAL`, so boot does not wait 250 ms for a USB
+serial monitor. The updater asks for
+`kaft-<tag>-<board tag>.bin`, and the X4 Pro's board tag is `x4pro`
+(`src/network/FirmwareBoardTag.cpp`), so it picks this file. The README calls
+the X4 Pro experimental while it is slow.
+
 ## Open
 
 - **Speed.** Every Kaft frame used to be a flashing Direct frame; small
@@ -109,7 +120,5 @@ Add `-t upload` to flash. Never run two builds at the same time.
   the device.
 - **Glass size.** 4.26" is the Xteink X4 family's size, not confirmed for the
   X4 Pro. At 4.3" the density is 217 and the scale stays 1.1.
-- **Release**: an `x4pro` release build, the updater looking for an X4 Pro file
-  (`src/network/OtaUpdater.cpp`), the release workflow and the README.
 - **Other PSRAM boards** get Kaft too, but only the Plus and the X4 Pro have a
   `pixelsPerInch` and a matched scale.

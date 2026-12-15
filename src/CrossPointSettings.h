@@ -393,6 +393,14 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   char uiFontFamilyName[SdCardFontRegistry::FAMILY_NAME_CAPACITY] = "";
   // UI font size in percent of its normal size: 75..125 in steps of 5.
   uint8_t uiFontScale = 100;
+  // Screen offset in panel px (portrait frame), saved by hand as "screenInsets". Valid only
+  // when screenInsetsCustom is 1; write them through screeninsets::save().
+  static constexpr int MAX_SCREEN_INSET = 40;
+  uint8_t screenInsetsCustom = 0;
+  uint8_t screenInsetTop = 0;
+  uint8_t screenInsetRight = 0;
+  uint8_t screenInsetBottom = 0;
+  uint8_t screenInsetLeft = 0;
   // Extra text weight, 0 (normal) to 3, for the UI and for book text.
   uint8_t uiTextWeight = 0;
   uint8_t readerTextWeight = 0;

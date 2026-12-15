@@ -36,6 +36,7 @@ enum class SettingAction {
   OpenUiFont,
   OpenSleepScreen,
   OpenAutoWarmth,
+  OpenScreenOffset,
   About,
 };
 

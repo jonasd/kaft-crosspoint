@@ -30,6 +30,7 @@
 #include "OpdsServerListActivity.h"
 #include "OpdsServerStore.h"
 #include "OtaUpdateActivity.h"
+#include "ScreenOffsetActivity.h"
 #include "SdCardFontSystem.h"
 #include "SdFirmwareUpdateActivity.h"
 #include "SettingsList.h"
@@ -45,6 +46,7 @@
 #include "fontIds.h"
 #include "util/AutoWarmth.h"
 #include "util/PluginEvents.h"
+#include "util/ScreenInsets.h"
 
 namespace {
 // Shown for "no UI font chosen" while the bundled Allo font is in use.
@@ -276,6 +278,7 @@ void SettingsActivity::rebuildSettings() {
           take(&CrossPointSettings::frontlightRestoreOnWake);
           take(&CrossPointSettings::quickResumeSleepScreen);
           take(&CrossPointSettings::refreshFrequency);
+          if (UITheme::getInstance().isKaft()) addAction(StrId::STR_SCREEN_OFFSET, SettingAction::OpenScreenOffset);
           skip([](const SettingInfo& s) {
             return s.valuePtr == &CrossPointSettings::uiTextWeight || s.valuePtr == &CrossPointSettings::sleepScreen ||
                    s.valuePtr == &CrossPointSettings::sleepScreenCoverMode ||
@@ -535,6 +538,13 @@ void SettingsActivity::activateSetting(const int selectedSetting) {
         return;
       case SettingAction::OpenAutoWarmth:
         openGroup(SettingsGroup::AutoWarmth);
+        return;
+      case SettingAction::OpenScreenOffset:
+        if (auto activity = makeUniqueNoThrow<ScreenOffsetActivity>(renderer, mappedInput)) {
+          startActivityForResult(std::move(activity), resultHandler);
+        } else {
+          LOG_ERR("SETTINGS", "OOM: ScreenOffsetActivity");
+        }
         return;
       case SettingAction::ClockSettings:
         if (auto activity = makeUniqueNoThrow<ClockSettingsActivity>(renderer, mappedInput)) {
@@ -883,12 +893,23 @@ std::string SettingsActivity::settingValueText(const SettingInfo& setting) const
       return std::to_string(SETTINGS.uiFontScale) + "%";
     case SettingAction::RefreshLibrary:
       return tr(STR_TAP_TO_REFRESH);
+    case SettingAction::OpenScreenOffset: {
+      const screeninsets::Insets in = screeninsets::current();
+      char t[8], b[8], l[8], r[8];
+      screeninsets::formatDesignPx(in.top, t, sizeof(t));
+      screeninsets::formatDesignPx(in.bottom, b, sizeof(b));
+      screeninsets::formatDesignPx(in.left, l, sizeof(l));
+      screeninsets::formatDesignPx(in.right, r, sizeof(r));
+      snprintf(buf, sizeof(buf), tr(STR_SCREEN_OFFSET_VALUE), t, b, l, r);
+      return buf;
+    }
     case SettingAction::OpenAutoWarmth: {
       if (!SETTINGS.autoWarmthEnabled) return tr(STR_STATE_OFF);
       char from[12], to[12];
       autowarmth::formatHour(SETTINGS.autoWarmthStartHour, from, sizeof(from));
       autowarmth::formatHour(SETTINGS.autoWarmthPeakHour, to, sizeof(to));
-      snprintf(buf, sizeof(buf), "%s \xe2\x80\x93 %s", from, to);  // en dash
+      // The warmth the light is at now, which the schedule moves, not the saved one.
+      snprintf(buf, sizeof(buf), "%s \xe2\x80\x93 %s, %d%%", from, to, Frontlight.warmth());  // en dash
       return buf;
     }
     case SettingAction::Plugins:

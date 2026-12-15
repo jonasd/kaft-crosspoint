@@ -75,6 +75,8 @@ const MaskArt* iconArt(const UIIcon icon) {
       return &icon_k_badge4;
     case UIIcon::KaftMark:
       return &icon_k_logo;
+    case UIIcon::BookInSeries:
+      return &icon_k_childTertiary;
     case UIIcon::RadioChecked:
       return &icon_k_radioChecked;
     case UIIcon::RadioUnchecked:
@@ -115,7 +117,7 @@ bool ownColors(const UIIcon icon) {
   return icon == UIIcon::WifiSignal100 || icon == UIIcon::WifiSignal66 || icon == UIIcon::WifiSignal33 ||
          icon == UIIcon::Lock || icon == UIIcon::Next || icon == UIIcon::Badge1 || icon == UIIcon::Badge2 ||
          icon == UIIcon::Badge3 || icon == UIIcon::Badge4 || icon == UIIcon::RadioChecked ||
-         icon == UIIcon::RadioUnchecked;
+         icon == UIIcon::RadioUnchecked || icon == UIIcon::BookInSeries;
 }
 
 void drawRowIcon(const GfxRenderer& r, const UIIcon icon, const MaskArt& art, const int x, const int y,

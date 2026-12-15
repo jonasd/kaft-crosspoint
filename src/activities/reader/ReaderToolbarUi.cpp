@@ -17,6 +17,7 @@ namespace fui = freeink::ui;
 namespace {
 constexpr fui::ActionId ACTION_DISMISS = 1;  // tap the page above the sheet
 constexpr fui::ActionId ACTION_ITEM = 2;     // value = item index * 4 + part (see onAction)
+constexpr fui::ActionId ACTION_KEY = 3;      // value = item index * 16 + key (grid order, see kaftReaderKeypad)
 
 // Header band: status row (42 design px) then the title row (49).
 constexpr int HEADER_H = 91;
@@ -55,6 +56,7 @@ void ReaderToolbarUi::begin() {
   sheet_.clear();
   app.on(ACTION_DISMISS, &ReaderToolbarUi::onAction, this);
   app.on(ACTION_ITEM, &ReaderToolbarUi::onAction, this);
+  app.on(ACTION_KEY, &ReaderToolbarUi::onAction, this);
   app.setScreen(&ReaderToolbarUi::screenFn, this);
 }
 
@@ -75,21 +77,27 @@ ReaderToolbarUi::Routed ReaderToolbarUi::route(const MappedInputManager& input) 
   return out;
 }
 
+// Text and the number entry are touch-only: the button cursor steps over them.
+bool ReaderToolbarUi::isTouchOnly(const Kind kind) {
+  return kind == Kind::Caption || kind == Kind::NumberField || kind == Kind::Keypad;
+}
+
 bool ReaderToolbarUi::moveCursor(const int direction) {
   if (sheet_.count <= 0) return false;
   // Header buttons sit outside the cursor's path: it starts on the first body item.
   if (sheet_.cursor < 0) {
     int first = 0;
-    while (first < sheet_.count && sheet_.items[first].kind == Kind::Header) ++first;
+    while (first < sheet_.count && (sheet_.items[first].kind == Kind::Header || isTouchOnly(sheet_.items[first].kind)))
+      ++first;
     if (first >= sheet_.count) return false;
     int last = sheet_.count - 1;
-    while (last > first && (sheet_.items[last].kind == Kind::Header || sheet_.items[last].kind == Kind::Caption)) --last;
+    while (last > first && (sheet_.items[last].kind == Kind::Header || isTouchOnly(sheet_.items[last].kind))) --last;
     sheet_.cursor = direction > 0 ? first : last;
     return true;
   }
-  // A caption is text only: the cursor steps over it.
+  // A caption or the number entry is touch-only: the cursor steps over it.
   int next = sheet_.cursor + (direction > 0 ? 1 : -1);
-  while (next >= 0 && next < sheet_.count && sheet_.items[next].kind == Kind::Caption) next += direction > 0 ? 1 : -1;
+  while (next >= 0 && next < sheet_.count && isTouchOnly(sheet_.items[next].kind)) next += direction > 0 ? 1 : -1;
   if (next < 0 || next >= sheet_.count) return false;
   sheet_.cursor = next;
   return true;
@@ -104,6 +112,14 @@ void ReaderToolbarUi::onAction(const fui::ActionEvent& event, void* user) {
   auto* self = static_cast<ReaderToolbarUi*>(user);
   if (event.action == ACTION_DISMISS) {
     self->pendingId_ = kDismiss;
+  } else if (event.action == ACTION_KEY) {
+    // Grid order: 1-9, delete (9), 0 (10), Confirm (11).
+    const int index = event.value / 16;
+    const int key = event.value % 16;
+    if (index >= 0 && index < self->sheet_.count) {
+      const Item& item = self->sheet_.items[index];
+      self->pendingId_ = key == 9 ? item.id2 : key == 11 ? item.id3 : item.id + (key == 10 ? 0 : key + 1);
+    }
   } else if (event.action == ACTION_ITEM) {
     // value = item index * 4 + part: 0 first target, 1 second (Pager next, Slider plus), 2 Slider track.
     const int index = event.value / 4;
@@ -308,6 +324,19 @@ void ReaderToolbarUi::buildSheet(UiScreen& screen) {
         }
         break;
       }
+      case Kind::NumberField:
+        it.rect = box(l, y, rowW, kaftReaderNumberFieldHeight(r));
+        y += kaftReaderNumberFieldHeight(r);
+        trailing = 0;
+        endPad = 0;
+        break;
+      case Kind::Keypad:
+        // Runs flush to the sheet foot; its panel colour also fills the bezel clearance below.
+        it.rect = box(l, y, rowW, kaftReaderKeypadHeight(r));
+        y += kaftReaderKeypadHeight(r);
+        trailing = 0;
+        endPad = 0;
+        break;
       case Kind::Caption:
         it.rect = box(l, y + px(r, CAPTION_GAP), rowW, px(r, CAPTION_H));
         y += px(r, CAPTION_GAP) + px(r, CAPTION_H);
@@ -426,6 +455,16 @@ void ReaderToolbarUi::buildSheet(UiScreen& screen) {
         if (full && last) kaftReaderRule(r, ::Rect(l, rc.y + rc.height + px(r, SEGMENT_PAD), rowW, line));
         break;
       }
+      case Kind::NumberField:
+        kaftReaderNumberField(r, rc, it.label.c_str(), it.on);
+        break;
+      case Kind::Keypad: {
+        // The panel's colour runs on through the bezel clearance at the glass edge.
+        const bool lastItem = i + 1 == sheet_.count;
+        kaftReaderKeypad(r, lastItem ? ::Rect(rc.x, rc.y, rc.width, rc.height + bottomInset) : rc, it.on,
+                         it.label.c_str());
+        break;
+      }
       case Kind::Caption:
         kaftReaderCaption(r, rc, it.label.c_str());
         break;
@@ -458,6 +497,18 @@ void ReaderToolbarUi::buildSheet(UiScreen& screen) {
       screen.frame().hit(box(plus.x, plus.y, plus.width, plus.height), ACTION_ITEM, i * 4 + 1, fui::InputTouch);
       screen.frame().hit(box(track.x, track.y, track.width, track.height), ACTION_ITEM, i * 4 + 2,
                          fui::InputTouch | fui::InputDrag);
+    } else if (it.kind == Kind::NumberField) {
+      // Only the clear button takes a tap; the field itself does nothing.
+      if (it.on) {
+        const ::Rect clear = kaftReaderNumberClearRect(r, asRect(it.rect));
+        screen.frame().hit(box(clear.x, clear.y, clear.width, clear.height), ACTION_ITEM, i * 4, fui::InputTouch);
+      }
+    } else if (it.kind == Kind::Keypad) {
+      for (int key = 0; key < 12; ++key) {
+        if (key == 9 && !it.on) continue;
+        const ::Rect kr = kaftReaderKeypadKeyRect(r, asRect(it.rect), key);
+        screen.frame().hit(box(kr.x, kr.y, kr.width, kr.height), ACTION_KEY, i * 16 + key, fui::InputTouch);
+      }
     } else {
       screen.frame().hit(it.rect, ACTION_ITEM, i * 4, fui::InputTouch);
     }

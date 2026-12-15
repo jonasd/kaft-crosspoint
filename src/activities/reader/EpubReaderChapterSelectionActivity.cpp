@@ -65,47 +65,8 @@ void EpubReaderChapterSelectionActivity::onEnter() {
 
   // Start with the current chapter at the top of the viewport; the first
   // screen build pulls the viewport to it (ListNav follow-on-build) and
-  // materializes the row window there (refreshTocWindow in buildScreen).
+  // materializes the row window there (window.refresh in buildScreen).
   nav.selected = currentTocIndex;
-}
-
-// Materialize the ListItem/label window starting at `start` (clamped). TOC
-// entries are SD LUT reads (getTocItem), so this runs only when the viewport
-// leaves the current window. Finishes with a batch prewarm of the window's
-// CJK fallback glyphs -- one bounded SD pass per list page; repaints inside
-// the window stay RAM-only.
-void EpubReaderChapterSelectionActivity::refreshTocWindow(const int start) {
-  const int total = listCount();
-  int clamped = start;
-  if (clamped > total - TOC_WINDOW) clamped = total - TOC_WINDOW;
-  if (clamped < 0) clamped = 0;
-  if (clamped == windowStart) return;
-
-  windowCount = total - clamped < TOC_WINDOW ? total - clamped : TOC_WINDOW;
-  for (int i = 0; i < windowCount; i++) {
-    const auto tocItem = epub->getTocItem(clamped + i);
-    std::string indent(tocItem.level > 0 ? (tocItem.level - 1) * 2 : 0, ' ');
-    windowLabels[i] = indent + tocItem.title;
-    fui::ListItem item;
-    item.label = windowLabels[i].c_str();
-    item.actionValue = static_cast<int16_t>(clamped + i);
-    // The entry holding the current page, as in Figma 244:15893.
-    if (clamped + i == currentTocIndex) item.value = tr(STR_YOU_ARE_HERE);
-    windowItems[i] = item;
-  }
-  windowStart = clamped;
-
-  struct PrewarmCtx {
-    const std::string* labels;
-    int count;
-  } prewarmCtx{windowLabels, windowCount};
-  renderer.prewarmFallbackText(
-      uiScaleSpec().bodyFontId,
-      [](const void* ctx, uint32_t i) -> const char* {
-        const auto* c = static_cast<const PrewarmCtx*>(ctx);
-        return i < static_cast<uint32_t>(c->count) ? c->labels[i].c_str() : nullptr;
-      },
-      &prewarmCtx, static_cast<uint32_t>(windowCount));
 }
 
 void EpubReaderChapterSelectionActivity::activateIndex(const int index) {
@@ -184,9 +145,9 @@ void EpubReaderChapterSelectionActivity::buildScreen(UiScreen& screen) {
   // Materialize the row window for the final viewport (syncListViewport just
   // applied follow/clamping to nav.top) and hand the rows the window with its
   // absolute base index.
-  refreshTocWindow(nav.top);
-  props.items = windowItems;
-  props.itemsWindowFirst = static_cast<uint16_t>(windowStart);
+  window.refresh(renderer, *epub, nav.top, currentTocIndex);
+  props.items = window.items;
+  props.itemsWindowFirst = static_cast<uint16_t>(window.start);
   if (!themed) {
     drawRows(screen, props, themed);
     return;

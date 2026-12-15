@@ -1,6 +1,7 @@
 # Theme notes
 
-Working notes for Kaft: a CrossPoint fork for the Metalio E-Ink 4 Plus with
+Working notes for Kaft: a CrossPoint fork for the Metalio E-Ink 4 Plus (and,
+as an experiment, the Xteink X4 Pro, see [X4PRO-NOTES.md](X4PRO-NOTES.md)) with
 its own theme ("Kaft", which started as a copy of Lyra). Not for upstream.
 [README.md](README.md) is the introduction; this file is for whoever works on
 the code.
@@ -96,8 +97,9 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   (`KAFT_RELEASE=1`, set by `.github/workflows/kaft-release.yml`), otherwise
   `0.1.0-dev.<commit count>-<commit>` with a `+` for uncommitted changes. The
   updater reads this repository's releases and looks for
-  `kaft-<tag>-metalio_eink4_plus.bin` (`src/network/OtaUpdater.cpp`), so
-  release tags are the bare version. The README has the release steps.
+  `kaft-<tag>-<board tag>.bin` (`src/network/OtaUpdater.cpp`):
+  `metalio_eink4_plus` or `x4pro`. Release tags are the bare version. The
+  README has the release steps.
 - Artwork comes from Figma exports kept in `assets/kaft/` (node ids in the
   header of the script). One command rebuilds `src/images/ScreenArt.h`,
   `src/components/icons/tabIcons.h`, `statusBarIcons.h`,
@@ -121,10 +123,13 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   Library home title also starts at 52, after the logo box. OPDS catalog
   screens use `drawSearchHeader` (the same title row with a 40 px search box
   at the right). With no tab bar, the old tab roots
-  (Settings, Transfer) draw a back arrow home (`BaseTheme::tabRootsHaveBack`). The file browser shows its path there as a
-  breadcrumb ("SD card > … > folder", `hasBreadcrumbHeader` /
-  `drawBreadcrumbHeader`); tapping an ancestor opens it, and the old path band
-  at the bottom is gone.
+  (Settings, Transfer) draw a back arrow home (`BaseTheme::tabRootsHaveBack`). The file browser's header shows only the
+  current folder's name; the path is a breadcrumb bar at the bottom (Figma "Folder: empty",
+  `hasBreadcrumbBar` / `drawBreadcrumbBar`, 57 px, 15 px SemiBold names with chevrons). A path that
+  fits shows at natural width; a longer one keeps the last name whole and gives the others equal
+  shares, cut with "…"; more than five pieces drop the middle folders behind a "more" icon (a tap
+  on it opens the nearest hidden folder). Tapping an ancestor opens it. An empty folder shows the
+  96 px file icon and "No files found" (`EmptyIcon::File`).
 - Library home (Figma "Library — reading now"): on Kaft the Library is the
   home screen (`ActivityManager::goHome`; `HomeActivity` is removed). `BaseTheme`
   hooks `hasLibraryHeader` / `drawLibraryHeader` (logo, "Kaft", frontlight,
@@ -179,6 +184,31 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
 - A gray frame the panel fails to draw is drawn again
   (`GfxRenderer::displayGrayFrame`). Without this the black-and-white
   fallback showed every gray as solid black over a half-finished refresh.
+- Empty Library tabs (Figma "Unread: empty", "Finished: empty", "Reading: nothing opened yet"):
+  `BaseTheme::drawEmptyState` / `KaftTheme::drawEmptyState` (`kaft/KaftLibrary.cpp`) draw a 96 px
+  icon (tertiary gray, `components/icons/emptyStateIcons.h`, from `assets/kaft/icons/empty-*.svg`),
+  an 18 px SemiBold title and a 14 px line in text/secondary, centred in the area between the title
+  row and the bottom band. `LibraryListActivity::drawKaftChrome` calls it for Unread and Finished
+  with no books, and the Reading shelf's `NothingReading` mode uses it. "Welcome" (no books on the
+  card at all) is unchanged.
+- Book details (Figma "Book details"): `activities/library/BookDetailsActivity`, a
+  `UiListActivity` of themed rows (the same "List Item" rows as Settings, value in Medium), opened
+  from the book sheet. One row per fact the book has; rows with no value are left out: Title,
+  Author, Status (Unread / "Reading (34%)" / Finished, the Reading shelf's page estimate),
+  File name, then for EPUBs from `Epub::loadSyncMetadata` (read once in `onEnter`): Language
+  (`Epub::SyncMetadata::language`, shown with the UI language list's name when it has one), Series,
+  an indented "Book in series" row (`UIIcon::BookInSeries`, gray `child-tertiary` icon), ISBN, ASIN.
+  The book does not say how many books its series has, so "Book in series" shows the position only
+  ("1", not "1 of 4"). The Information / Chapters control is the header's second row
+  (`SegmentedHeaderSpec::tall`, `tallSegmentedHeaderHeight`: a 105 px header, 40 px control at
+  y=52, rows from y=147). Chapters swaps the rows for the book's chapter list, built by
+  `TocRowWindow` (`activities/reader/`), the same row builder the reader's chapter list uses; the
+  rows do nothing when tapped. The first visit loads the book (building its cache if it has none).
+- Header spacing follows the Figma "Header" component: status bar 42 px, then a 49 px header
+  (title row 40, 8 below it, divider), so the divider sits at y=91 (`headerHeight` 111,
+  `drawBand`'s `padDesign`). This moved every Kaft titled screen up about 11 design px. The
+  segmented header keeps its old 12 px pad, so its title row moved up by the same amount as the
+  divider. The "Folder: empty" frame was left alone.
 - Scrolling full-screen lists (owner's call: only sheets that cover part of
   the screen turn pages). A swipe scrolls as far as the finger moved, in whole
   rows, at least one and at most a screenful (`UiListActivity::swipeRows`,
@@ -394,14 +424,22 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   Medium (500).
   With a sheet open, a live re-layout pushes page and sheet in one refresh
   (with text smoothing off, or pictures in night mode, the page shows first).
-  Go to % is a sheet with a slider; Chapters is a full screen whose X closes
+  Go to % is a sheet with a number field and a numeric keypad (Figma 244:15953 empty,
+  460:76993 filled; `Kind::NumberField` and `Kind::Keypad` in `ReaderToolbarUi`, drawn by
+  `kaftReaderNumberField` / `kaftReaderKeypad`; the typed value is `goToPercentDraft`, -1 = empty).
+  It opens empty and its header value is the current position. Digits append up to 100,
+  backspace (only with digits) removes one, the clear icon (`assets/kaft/icons/clear.svg`)
+  empties the field, Confirm does nothing while it is empty. The sheet is for touch boards in
+  portrait, checked at runtime when it opens: a board without touch, and landscape (the keypad is
+  too tall for it, until it has a design), use the slider screen
+  (`EpubReaderPercentSelectionActivity`). The button cursor skips both blocks. Chapters is a full screen whose X closes
   the menu and returns to the book. Its entry holding the current page (the
   same `currentTocIndex` as the Navigation row) shows "You are here" in the
   row's value slot (Figma 244:15893, `EpubReaderChapterSelectionActivity::
   refreshTocWindow`), in Allo Medium like Figma (`UI_VALUE_FONT_ID`, 15 px
   wght 500, one more FreeType face like `UI_SMALL_FONT_ID`, through
   `ThemedRowOptions::valueMedium`), and the list opens on that
-  entry. Sliders (Go to %, Font size, Screen margin) are 16 px from the sides and
+  entry. Sliders (Font size, Screen margin) are 16 px from the sides and
   12 px above and below, then a divider, flush to the sheet foot (Figma
   255:41841, 261:54866). The Font sheet's first row and the family picker are
   titled "Font family" (`STR_READER_FONT_FAMILY`); the tile and sheet stay
@@ -435,7 +473,7 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   Controls, Library and Connectivity. Browse files is the first row of Settings
   (see "Settings screens" below) and the only way into the file browser on touch. It opens the file browser as a child of
   Settings (`closeToCaller`), so Back at the root returns to Settings. The
-  breadcrumb header draws the Figma back box at x=8 and the path from x=52
+  header draws the Figma back box at x=8 and the title from x=52
   (`drawBackBox` in `kaft/KaftHeader.cpp`); a tap on the box is a Back press.
   The Status bar settings screen (`StatusBarSettingsActivity`) is removed; those
   settings stay in the shared list and on the web page, and move into the reader
@@ -450,7 +488,7 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   (`FontInstaller`). Not handled: other boards. Without PSRAM `goHome` still
   opens the Library (no menu Home), and the reader menu is always the sheet
   (it needs a screen-sized buffer); a saved "Show reader menu: Off" now behaves
-  as Tap. Kaft is only supported on the Metalio.
+  as Tap. Kaft is only supported on the Metalio and, as an experiment, the X4 Pro.
 
 ### Button mapping (Settings > Controls)
 
@@ -765,6 +803,42 @@ bootloader and partition table; do not give it `bootloader.bin` or
 GitHub builds the same firmware on every push to `theme` ("Kaft build check",
 `.github/workflows/kaft-ci.yml`) and keeps it as a workflow artifact for 7
 days. CrossPoint's own `ci.yml` is left as upstream wrote it.
+
+## Screen offset (edge insets)
+
+Simulator only: `-DCROSSPOINT_SIM_ZERO_INSETS` (in `platformio.simulator.ini`) makes the default insets 0 on every side, so screenshots match Figma 1:1. A saved offset still overrides it. Device builds are unchanged.
+
+The case of a device can hide a few panel pixels on each edge, and the panel
+may sit off-centre in it. Kaft keeps those four numbers (top, right, bottom,
+left; panel px, portrait frame) as a setting, so a reader can match them to
+their own unit.
+
+- `src/util/ScreenInsets.{h,cpp}`: `screeninsets::set({top,right,bottom,left})`
+  clamps each value to 0..40 and applies it at once; `save()` writes it to
+  settings (the screen steps with `set` and saves once, on exit, only if
+  something changed). `current()` and `revision()` read the state (`revision()`
+  has no caller yet: an open reader will need it). `applyFromSettings()` runs at
+  boot. Call from the UI task; the caller redraws.
+- It writes into `BoardConfig::ACTIVE.viewableInsets`, so
+  `GfxRenderer::getOrientedViewableTRBL`, `UITheme::getContentArea` and every
+  inset consumer follow. The SDK is not changed.
+- Saved in `settings.json` as `"screenInsets": [top, right, bottom, left]`,
+  only when different from the board profile. Applied in `main.cpp` right after
+  `SETTINGS.loadFromFile()`.
+- Reader layouts: the section cache stores the viewport width and height, which
+  come from the insets, so a different size rebuilds the chapter on its own. A
+  change that only moves the page (top 1 to 2 with bottom 2 to 1) needs no
+  rebuild. A reader that is already open must reopen its section.
+- Screen: Settings > Display > Screen offset (last row; its value is the insets in design px, "T: 1, B: 2.5, L: 0, R: 2", from `screeninsets::formatDesignPx`) opens
+  `ScreenOffsetActivity` (Figma "Screen offset", 456:71080). Four pairs of arrows
+  move each edge by 1 panel px per tap (`STEP` in the file; the readout is in panel
+  px too), live; the area outside the insets is drawn ink. Done, Back or Confirm
+  leave, and `onExit` saves once. The move, up and down arrows are exported from
+  Figma into `assets/kaft/icons/` (`make_screen_art.py` adds them to `kaftIcons.h`;
+  the 96 px move icon is `KAFT_MOVE_SRC`). Strings: `STR_SCREEN_OFFSET*`.
+- Not following the insets yet: the reader status bar (measured from the glass
+  edge on purpose, `KaftStatusBar.cpp`), the Kaft header (fixed `topPadding`),
+  and `NavTabBar` (unused on Kaft).
 
 ## Run the desktop preview
 

@@ -499,6 +499,84 @@ void kaftReaderButton(const GfxRenderer& r, const Rect& rc, const MaskArt* art, 
   centredY(r, LABEL_FONT, rc, x, label, 0, BOLD);
 }
 
+namespace {
+constexpr int FIELD_BLOCK_H = 112;  // 32 + 48 + 32
+constexpr int FIELD_PAD = 32;
+constexpr int FIELD_H = 48;
+constexpr int FIELD_BORDER = 2;
+constexpr int FIELD_TEXT_X = 12;    // inside the border
+constexpr int FIELD_CLEAR = 40;
+constexpr int KEYPAD_H = 188;       // 8 + 4 * 40 + 3 * 4 + 8
+constexpr int KEYPAD_PAD = 8;
+constexpr int KEY_H = 40;
+constexpr int KEY_GAP = 4;
+constexpr int KEY_FONT = UI_KEY_FONT_ID;  // Allo Medium 20 (label/key)
+
+Rect fieldRect(const GfxRenderer& r, const Rect& block) {
+  const int pad = kaftReaderPx(r, FIELD_PAD);
+  return Rect(block.x + pad, block.y + pad, block.width - 2 * pad, kaftReaderPx(r, FIELD_H));
+}
+}  // namespace
+
+int kaftReaderNumberFieldHeight(const GfxRenderer& r) { return kaftReaderPx(r, FIELD_BLOCK_H); }
+
+Rect kaftReaderNumberClearRect(const GfxRenderer& r, const Rect& block) {
+  const Rect f = fieldRect(r, block);
+  const int s = kaftReaderPx(r, FIELD_CLEAR);
+  const int inset = kaftReaderPx(r, 4);  // 2 border + 2 padding
+  return Rect(f.x + f.width - inset - s, f.y + inset, s, s);
+}
+
+void kaftReaderNumberField(const GfxRenderer& r, const Rect& block, const char* digits, const bool clearable) {
+  const Rect f = fieldRect(r, block);
+  const int radius = kaftReaderPx(r, PLATE_RADIUS);
+  const int border = kaftReaderPx(r, FIELD_BORDER);
+  r.fillRoundedRect(f.x, f.y, f.width, f.height, radius, Color::Black);
+  r.fillRoundedRect(f.x + border, f.y + border, f.width - 2 * border, f.height - 2 * border,
+                    std::max(0, radius - border), Color::White);
+  const int x = f.x + border + kaftReaderPx(r, FIELD_TEXT_X);
+  const int caretH = kaftReaderPx(r, 28);
+  const int textW = digits && *digits ? r.getTextWidth(KEY_FONT, digits, BOLD) : 0;
+  if (textW > 0) r.drawText(KEY_FONT, x, f.y + (f.height - r.getLineHeight(KEY_FONT)) / 2, digits, true, BOLD);
+  r.fillRect(x + textW, f.y + (f.height - caretH) / 2, kaftReaderPx(r, 2), caretH, true);
+  if (clearable) icon(r, icon_k_clear, kaftReaderNumberClearRect(r, block), 0);
+}
+
+int kaftReaderKeypadHeight(const GfxRenderer& r) { return kaftReaderPx(r, KEYPAD_H); }
+
+Rect kaftReaderKeypadKeyRect(const GfxRenderer& r, const Rect& panel, const int key) {
+  const int pad = kaftReaderPx(r, KEYPAD_PAD);
+  const int gap = kaftReaderPx(r, KEY_GAP);
+  const int h = kaftReaderPx(r, KEY_H);
+  const int w = panel.width - 2 * pad;
+  const int col = key % 3;
+  const int row = key / 3;
+  const int x0 = pad + (w + gap) * col / 3;
+  const int x1 = pad + (w + gap) * (col + 1) / 3 - gap;
+  return Rect(panel.x + x0, panel.y + pad + row * (h + gap), x1 - x0, h);
+}
+
+void kaftReaderKeypad(const GfxRenderer& r, const Rect& panel, const bool deleteShown, const char* confirmLabel) {
+  kaftGrayFill(r, panel.x, panel.y, panel.width, panel.height, KaftShade::PLACEHOLDER);
+  const int radius = kaftReaderPx(r, PLATE_RADIUS);
+  for (int key = 0; key < 12; ++key) {
+    if (key == 9 && !deleteShown) continue;
+    const Rect rc = kaftReaderKeypadKeyRect(r, panel, key);
+    const bool confirm = key == 11;
+    r.fillRoundedRect(rc.x, rc.y, rc.width, rc.height, radius, confirm ? Color::Black : Color::White);
+    if (key == 9) {
+      icon(r, icon_k_backspace, rc, 0);
+    } else if (confirm) {
+      const int x = rc.x + (rc.width - r.getTextWidth(LABEL_FONT, confirmLabel, BOLD)) / 2;
+      r.drawText(LABEL_FONT, x, rc.y + (rc.height - r.getLineHeight(LABEL_FONT)) / 2, confirmLabel, false, BOLD);
+    } else {
+      const char digit[2] = {static_cast<char>('0' + (key == 10 ? 0 : key + 1)), '\0'};
+      const int x = rc.x + (rc.width - r.getTextWidth(KEY_FONT, digit, BOLD)) / 2;
+      r.drawText(KEY_FONT, x, rc.y + (rc.height - r.getLineHeight(KEY_FONT)) / 2, digit, true, BOLD);
+    }
+  }
+}
+
 void kaftReaderFocus(const GfxRenderer& r, const Rect& rc) {
   r.drawRoundedRect(rc.x, rc.y, rc.width, rc.height, std::max(1, kaftReaderPx(r, 2)), kaftReaderPx(r, PLATE_RADIUS),
                     true);

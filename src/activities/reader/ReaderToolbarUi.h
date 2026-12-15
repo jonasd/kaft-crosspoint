@@ -40,6 +40,9 @@ class ReaderToolbarUi : public UiAppHost {
     Button,  // full-width plate button
     Segment, // one option of a segmented control (a run of Segments); `on` = selected; `icon` + empty label = icon only
     Caption, // centred secondary text under a segmented control
+    NumberField,  // Go to %: digits in a boxed field; `label` = digits, `on` = show clear, id = clear target
+    Keypad,  // Go to %: 3 x 4 numeric keys; id = id of "0" (digit d routes id + d), id2 = delete, id3 = confirm;
+             // `on` = delete key shown, `label` = confirm text
   };
 
   struct Item {
@@ -149,6 +152,7 @@ class ReaderToolbarUi : public UiAppHost {
  private:
   static void screenFn(UiScreen& screen, void* user);
   static void onAction(const freeink::ui::ActionEvent& event, void* user);
+  static bool isTouchOnly(Kind kind);
   void buildSheet(UiScreen& screen);
 
   GfxRenderer& gfx_;
