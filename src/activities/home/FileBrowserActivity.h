@@ -54,6 +54,7 @@ class FileBrowserActivity final : public UiListActivity {
 
   int listCount() const override { return static_cast<int>(files.size()); }
   UIIcon rowIcon(int index) const override;
+  UIIcon rowTrailingIcon(int index) const override;
   // Figma "Examples": the extension is label/medium.
   bool rowValueMedium(int) const override { return true; }
   void buildScreen(UiScreen& screen) override;

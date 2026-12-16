@@ -64,6 +64,7 @@ const MaskArt* iconArt(const UIIcon icon) {
     case UIIcon::Lock:
       return &icon_k_lock;
     case UIIcon::Next:
+    case UIIcon::NextTertiary:
       return &icon_k_play;
     case UIIcon::Badge1:
       return &icon_k_badge1;
@@ -122,6 +123,10 @@ bool ownColors(const UIIcon icon) {
 
 void drawRowIcon(const GfxRenderer& r, const UIIcon icon, const MaskArt& art, const int x, const int y,
                  const int size, const bool highlighted) {
+  if (icon == UIIcon::NextTertiary) {
+    drawMaskIcon(r, art.dark, KAFT_ICON_SRC, KAFT_ICON_SRC, true, x, y, size, size, true, KaftShade::TERTIARY);
+    return;
+  }
   if (!ownColors(icon) && art.ink) {
     drawMaskIcon(r, art.ink, KAFT_ICON_SRC, KAFT_ICON_SRC, true, x, y, size, size, true,
                  highlighted ? HIGHLIGHT_ICON_LEVEL : ICON_LEVEL);

@@ -590,6 +590,12 @@ UIIcon FileBrowserActivity::rowIcon(const int index) const {
   return UIIcon::FileOther;
 }
 
+// Kaft: folder rows end in a right-pointing triangle in icon/tertiary.
+UIIcon FileBrowserActivity::rowTrailingIcon(const int index) const {
+  const std::string& name = files[index];
+  return GUI.hasRowList() && !name.empty() && name.back() == '/' ? UIIcon::NextTertiary : UIIcon::None;
+}
+
 bool FileBrowserActivity::pathInBar() const { return mode == Mode::Books && GUI.hasBreadcrumbBar(); }
 
 bool FileBrowserActivity::handleBreadcrumbTap() {

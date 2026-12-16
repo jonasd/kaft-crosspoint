@@ -603,7 +603,10 @@ Sub-screens without a Figma frame (designed in the same language, for the owner 
 
 File browser rows (Figma "SD card", "Examples"): icons per kind in the secondary gray (folder, book
 for epub/xtc/txt/md, image, font for .ttf/.otf, any other file; `assets/kaft/icons/file-*.svg`) and
-the extension in label/medium. Other themes keep `UITheme::getFileIcon`.
+the extension in label/medium. Folder rows end in the 24 px Next triangle (`play.svg`) in
+icon/tertiary (`UIIcon::NextTertiary`, drawn from the same mask, no new art). This covers the
+Files tab and the firmware file picker, the only screens that browse folders. Other themes keep
+`UITheme::getFileIcon`.
 
 ### Status line (waiting states, step 1)
 
