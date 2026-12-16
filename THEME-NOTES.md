@@ -293,8 +293,8 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   with `UiListActivity::listBottomInset()`. Taps are hit-tested in
   `ActivityManager::loop` only while the last frame drew the bar. Home has no
   menu rows with the bar: Home is touch-only for reaching other tabs on this
-  device. Plugins is a row in Settings and OPDS a row on Transfer; the one
-  rule is `NavTabBar::extraEntries`, read by Home, Settings and Transfer.
+  device. Plugins is a row in Settings (when plugins are on) and OPDS a row
+  on Transfer (when a server exists), with or without the bar.
 - Control panel (Figma "Frontlight panel"): a theme hook
   (`BaseTheme::hasControlCenter`, `layoutControlCenter`, `drawControlCenter`),
   so only Kaft draws it (`kaft/KaftControlCenter.cpp`); other themes keep the

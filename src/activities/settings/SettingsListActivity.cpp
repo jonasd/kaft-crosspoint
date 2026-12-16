@@ -96,8 +96,8 @@ void SettingsListActivity::rebuildRows() {
   };
   // Browse files is the only way into the file browser on touch.
   add(Row::Files, tr(STR_BROWSE_FILES), icon_folder_32);
-  // Plugins live here, not on Home, while the tab bar is shown.
-  if (NavTabBar::extraEntries(renderer).settingsPlugins) {
+  // Kaft has no Home menu, so this row is the only way into Plugins.
+  if (SETTINGS.pluginsEnabled) {
     auto& plugins = add(Row::Plugins, tr(STR_PLUGINS), icon_blocks_32);
     plugins.value = pluginCount_.c_str();
   }

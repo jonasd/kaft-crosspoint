@@ -29,17 +29,4 @@ Tab hit(const GfxRenderer& renderer, int x, int y);
 // Switch to the screen of a tab (replaces the whole activity stack).
 void open(Tab tab);
 
-// Where the optional Plugins and OPDS entries live. Without the bar, Home has
-// one menu slot: Plugins when the plugin system is on, else OPDS when a server
-// exists. With the bar Home has no menu rows: Plugins is a Settings row and
-// OPDS a Transfer row (shown only when a server exists).
-struct ExtraEntries {
-  bool homePlugins;
-  bool homeOpds;
-  bool settingsPlugins;
-  bool transferOpds;
-};
-ExtraEntries extraEntries(const GfxRenderer& renderer, bool pluginsOn, bool hasOpdsServers);
-// The same with the current settings.
-ExtraEntries extraEntries(const GfxRenderer& renderer);
 }  // namespace NavTabBar

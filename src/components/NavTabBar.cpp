@@ -4,10 +4,7 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cstdlib>
 
-#include "CrossPointSettings.h"
-#include "OpdsServerStore.h"
 #include "activities/ActivityManager.h"
 #include "components/MaskIcon.h"
 #include "components/UITheme.h"
@@ -113,27 +110,6 @@ void open(const Tab tab) {
     case Tab::None:
       break;
   }
-}
-
-ExtraEntries extraEntries(const GfxRenderer& renderer, const bool pluginsOn, const bool hasOpdsServers) {
-  ExtraEntries e{};
-  if (enabled(renderer)) {
-    e.settingsPlugins = pluginsOn;
-    e.transferOpds = hasOpdsServers;
-    return e;
-  }
-#ifdef SIMULATOR
-  // Screenshot helper: without a tab bar nothing opens Plugins; show the Settings row so its screens can be captured.
-  if (getenv("KAFT_SIM_PLUGINS_ROW")) e.settingsPlugins = pluginsOn;
-#endif
-  e.homePlugins = pluginsOn;
-  e.homeOpds = !pluginsOn && hasOpdsServers;
-  e.transferOpds = !e.homeOpds;
-  return e;
-}
-
-ExtraEntries extraEntries(const GfxRenderer& renderer) {
-  return extraEntries(renderer, SETTINGS.pluginsEnabled != 0, OPDS_STORE.hasServers());
 }
 
 }  // namespace NavTabBar
