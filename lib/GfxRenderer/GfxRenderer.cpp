@@ -213,9 +213,8 @@ void GfxRenderer::ensureSdCardFontReady(const int fontId, const char* const* seg
 }
 
 void GfxRenderer::begin() {
-#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  uiScale_ = BoardConfig::ACTIVE.uiScale;
   uiScaleActive_ = uiScale_ != 1.0f;
-#endif
   frameBuffer = display.getFrameBuffer();
   if (!frameBuffer) {
     LOG_ERR("GFX", "!! No framebuffer");
@@ -333,6 +332,33 @@ void GfxRenderer::relinkGlyphFallbacks() {
     font->second.setGlyphFallback(fallback != fontMap.end() && fallbackId != fontId ? &fallback->second : nullptr,
                                   /*omitMissing=*/false);
   }
+}
+
+void GfxRenderer::insertUiFont(const int fontId, const EpdFontFamily& font) {
+  if (uiScale_ == 1.0f || fontMap.count(fontId) != 0) {
+    insertFont(fontId, font);
+    return;
+  }
+  // One scaled face per distinct source face; a style the family lacks stays
+  // null so the scaled family falls back the same way the source does.
+  const EpdFontData* regularData = font.getData(EpdFontFamily::REGULAR);
+  const EpdFont* faces[4] = {};
+  const EpdFontFamily::Style styles[4] = {EpdFontFamily::REGULAR, EpdFontFamily::BOLD, EpdFontFamily::ITALIC,
+                                          EpdFontFamily::BOLD_ITALIC};
+  for (int i = 0; i < 4; ++i) {
+    const EpdFontData* data = font.getData(styles[i]);
+    if (i > 0 && data == regularData) continue;
+    auto face = std::make_unique<ScaledFont>();
+    if (!face->init(*this, *data, uiScale_)) {
+      LOG_ERR("GFX", "Font %d: cannot scale, drawing it unscaled", fontId);
+      insertFont(fontId, font);
+      return;
+    }
+    faces[i] = face->font();
+    scaledFaces_.push_back(std::move(face));
+  }
+  const auto pointSize = static_cast<uint16_t>(font.getSizeInPixels() * uiScale_ * 72.0f / FONT_RASTER_DPI + 0.5f);
+  insertFont(fontId, EpdFontFamily(pointSize, faces[0], faces[1], faces[2], faces[3]));
 }
 
 int GfxRenderer::resolveTextFontId(const int fontId, const char* text, const EpdFontFamily::Style style) const {
@@ -755,8 +781,21 @@ void GfxRenderer::recordGlyphInk(const uint8_t* bitmap, const int width, const i
 }
 
 void GfxRenderer::clearGrayRect(const int x0, const int y0, const int x1, const int y1) const {
-  for (int y = y0; y <= y1; ++y) {
-    memset(grayInk_ + y * panelWidth + x0, GRAY_FOLLOWS_FB, x1 - x0 + 1);
+  grayFill(x0, y0, x1, y1, GRAY_FOLLOWS_FB, false);
+}
+
+void GfxRenderer::grayFill(const int phyX0, const int phyY0, const int phyX1, const int phyY1, const uint8_t ink,
+                           const bool preserve) const {
+  for (int py = phyY0; py <= phyY1; ++py) {
+    uint8_t* row = grayInk_ + py * panelWidth;
+    if (!preserve) {
+      memset(row + phyX0, ink, static_cast<size_t>(phyX1 - phyX0 + 1));
+      continue;
+    }
+    for (int px = phyX0; px <= phyX1; ++px) {
+      const uint8_t under = grayUnder(px, py);
+      if (under < ink) row[px] = ink;
+    }
   }
 }
 
@@ -796,6 +835,21 @@ void GfxRenderer::grayArcEdge(const int radius, const int innerRadius, const int
 // picture of itself; here a level is cleared with white frames alone. Row 0 is
 // the top-up for unchanged pixels and the timing (new ink drawn while old ink
 // clears).
+#if CROSSPOINT_GRAY_UI_FULL_TONE
+// All 16 levels. Each gray is a push toward black and a pull back toward
+// white, which is smooth; the recipes were picked for an even ramp (measured
+// lightness 98, 87, 85, 78, 66, 65, 51, 49, 41, 41, 28, 18, 13, 8 of 100 for
+// levels 1..14). Neighbours that share a recipe are the same gray. The ramp
+// was measured; the screen changes with it were judged bad on the device,
+// since every gray area passes through black on its way in.
+static constexpr uint8_t kGrayUiLevels[16][3] = {
+    {1, 2, 1},                                          // 0
+    {10, 4, 8},  {8, 3, 8},   {4, 2, 8},   {10, 3, 8},  // 1..4
+    {6, 2, 9},   {6, 2, 9},   {8, 2, 9},   {8, 2, 9},   // 5..8
+    {10, 2, 10}, {10, 2, 10}, {6, 1, 10},  {8, 1, 10},  // 9..12
+    {10, 1, 11}, {12, 1, 11}, {10, 0, 11},              // 13..15
+};
+#else
 // Edge levels only: the UI sends GRAY_EDGE_LIGHT_INK (9), GRAY_EDGE_DARK_INK
 // (12) and 15. They go straight from white to their level, which is grainy
 // over an area and unnoticeable on an edge; the other rows keep the table
@@ -808,6 +862,7 @@ static constexpr uint8_t kGrayUiLevels[16][3] = {
     {5, 0, 11},                                                                                           // 14
     {8, 0, 11},                                                                                           // 15
 };
+#endif
 
 bool GfxRenderer::grayFrameSupported() const {
   return display.supportsGray16Image() ||
@@ -1028,6 +1083,9 @@ bool GfxRenderer::displayGray4Frame(const HalDisplay::RefreshMode refreshMode) c
 
 // Compose rows [y0, y1) of grayImage_ across the full line width.
 void GfxRenderer::composeGrayImageRows(const int y0, const int y1) const {
+#if CROSSPOINT_GRAY_UI_FULL_TONE
+  const auto shown = [](const uint8_t ink) { return ink; };
+#else
   // Edge pixels are shown at one of the two levels a book page's anti-aliasing
   // uses (GRAY_EDGE_LIGHT_INK, GRAY_EDGE_DARK_INK); anything lighter than the
   // light one is left as paper. Night mode complements the image on its way
@@ -1052,6 +1110,7 @@ void GfxRenderer::composeGrayImageRows(const int y0, const int y1) const {
   const auto shown = [inverted](const uint8_t ink) {
     return inverted ? static_cast<uint8_t>(15 - kEdgeInk[15 - ink]) : kEdgeInk[ink];
   };
+#endif
   // Two pixels per byte, left one in the high nibble. Most 8-pixel runs carry
   // no recorded gray, and a framebuffer pixel is shown as 0 or 15 in every mode,
   // so those runs are expanded from their framebuffer byte by table.
@@ -1756,11 +1815,17 @@ void GfxRenderer::fillRect(int x, int y, int width, int height, const bool state
 template <>
 void GfxRenderer::drawPixelDither<Color::LightGray>(const int x, const int y) const {
   drawPixel(x, y, x % 2 == 0 && y % 2 == 0);
+#if CROSSPOINT_GRAY_UI_FULL_TONE
+  if (grayFrameActive_ && !uiScaleActive_) grayBlend(x, y, GRAY_LIGHT_INK, 256);
+#endif
 }
 
 template <>
 void GfxRenderer::drawPixelDither<Color::DarkGray>(const int x, const int y) const {
   drawPixel(x, y, (x + y) % 2 == 0);  // TODO: maybe find a better pattern?
+#if CROSSPOINT_GRAY_UI_FULL_TONE
+  if (grayFrameActive_ && !uiScaleActive_) grayBlend(x, y, GRAY_DARK_INK, 256);
+#endif
 }
 
 void GfxRenderer::fillRectDither(int x, int y, int width, int height, Color color, const DitherMode mode) const {
@@ -1842,9 +1907,15 @@ void GfxRenderer::fillRectImpl(const int x, const int y, const int width, const 
   // Head and tail masks cover only the in-rect bits of the first/last byte.
 #if CROSSPOINT_GRAY_UI
   if (grayFrameActive_ && !_stripActive) {
+#if CROSSPOINT_GRAY_UI_FULL_TONE
+    // Solid fills follow the framebuffer; the dither colors become a flat level.
+    const uint8_t ink = C == Color::LightGray ? GRAY_LIGHT_INK : C == Color::DarkGray ? GRAY_DARK_INK : GRAY_FOLLOWS_FB;
+    grayFill(phyX0, phyY0, phyX1, phyY1, ink, ink != GRAY_FOLLOWS_FB && mode == DitherMode::PreserveInk);
+#else
     // Every fill, dithered ones included, follows the framebuffer. A dither
     // added over existing ink leaves that ink's levels alone.
-    if (mode != DitherMode::PreserveInk) clearGrayRect(phyX0, phyY0, phyX1, phyY1);
+    if (mode != DitherMode::PreserveInk) grayFill(phyX0, phyY0, phyX1, phyY1, GRAY_FOLLOWS_FB, false);
+#endif
   }
 #endif
 
@@ -2029,11 +2100,14 @@ void GfxRenderer::maskRoundedRectOutsideCorners(int x, int y, int width, int hei
         }
       }
 #if CROSSPOINT_GRAY_UI
-      else if (grayFrameActive_ && (color == Color::Black || color == Color::White)) {
+      else if (grayFrameActive_ && (CROSSPOINT_GRAY_UI_FULL_TONE || color == Color::Black || color == Color::White)) {
         // Kept pixels within half a pixel of the cut take part of the mask color.
         const int coverage = static_cast<int>((sqrtf(static_cast<float>(tx * tx + ty * ty)) - rr + 0.5f) * 256);
         if (coverage > 0) {
-          const int ink = color == Color::Black ? 15 : 0;
+          const int ink = color == Color::Black       ? 15
+                          : color == Color::DarkGray  ? GRAY_DARK_INK
+                          : color == Color::LightGray ? GRAY_LIGHT_INK
+                                                      : 0;
           grayBlend(x + dx, y + dy, ink, coverage);
           grayBlend(x + width - 1 - dx, y + dy, ink, coverage);
           grayBlend(x + dx, y + height - 1 - dy, ink, coverage);
@@ -2084,8 +2158,11 @@ void GfxRenderer::fillArc(const int maxRadius, const int cx, const int cy, const
   }
 #if CROSSPOINT_GRAY_UI
   // Without full tone the dither colors stay a dither, edge included.
-  if (grayFrameActive_ && (color == Color::Black || color == Color::White)) {
-    const int ink = color == Color::Black ? 15 : 0;
+  if (grayFrameActive_ && (CROSSPOINT_GRAY_UI_FULL_TONE || color == Color::Black || color == Color::White)) {
+    const int ink = color == Color::Black       ? 15
+                    : color == Color::DarkGray  ? GRAY_DARK_INK
+                    : color == Color::LightGray ? GRAY_LIGHT_INK
+                                                : 0;
     grayArcEdge(maxRadius, 0, cx, cy, xDir, yDir, ink);
   }
 #endif
@@ -2717,8 +2794,10 @@ bool GfxRenderer::drawBitmap(const Bitmap& bitmap, int x, int y, int maxWidth, i
     }
   }
 
-#if CROSSPOINT_ACCELERATED_IMAGES
-  packed.flush();
+#if CROSSPOINT_GRAY_UI_FULL_TONE
+  if (grayFrameActive_ && renderMode == BW && bitmap.is1Bit() && !whiteAsTransparent) {
+    recordBitmapGray(bitmap, x, y, scale, isScaled, cropPixX, cropPixY);
+  }
 #endif
   const int sourceWidth = bitmap.getWidth() - cropPixX * 2;
   const int sourceHeight = bitmap.getHeight() - cropPixY * 2;
@@ -2810,8 +2889,8 @@ bool GfxRenderer::drawBitmap1Bit(const Bitmap& bitmap, int x, int y, int maxWidt
     }
   }
 
-#if CROSSPOINT_ACCELERATED_IMAGES
-  packed.flush();
+#if CROSSPOINT_GRAY_UI_FULL_TONE
+  if (grayFrameActive_ && renderMode == BW) recordBitmapGray(bitmap, x, y, scale, isScaled, 0, 0);
 #endif
   const int renderedWidth =
       isScaled ? static_cast<int>(std::floor((bitmap.getWidth() - 1) * scale)) + 1 : bitmap.getWidth();

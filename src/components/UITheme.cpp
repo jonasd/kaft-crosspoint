@@ -108,7 +108,7 @@ Rect UITheme::getHeaderRect(const GfxRenderer& renderer, bool hasFrontButtonHint
 }
 
 int UITheme::coverThumbPixels(const int coverHeight) {
-  return static_cast<int>(lroundf(static_cast<float>(coverHeight) * HalDisplay::UI_SCALE));
+  return static_cast<int>(lroundf(static_cast<float>(coverHeight) * BoardConfig::ACTIVE.uiScale));
 }
 
 std::string UITheme::getCoverThumbPath(std::string coverBmpPath, int coverHeight) {

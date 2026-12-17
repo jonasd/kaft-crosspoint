@@ -1130,7 +1130,7 @@ class GrayThumbBuffer final : public Print {
 
 bool Epub::generateThumbBmp(int height) const {
   // Already generated, return true
-  if (Storage.exists(getThumbBmpPath(height).c_str())) {
+  if (thumbUpToDate(getThumbBmpPath(height))) {
     return true;
   }
 
@@ -1143,7 +1143,7 @@ bool Epub::generateThumbBmp(int height) const {
 }
 
 bool Epub::generateThumbBmpFromSource(int height) {
-  if (Storage.exists(getThumbBmpPath(height).c_str())) return true;
+  if (thumbUpToDate(getThumbBmpPath(height))) return true;
   if (Txt::isTxtOrMd(filepath)) {
     std::string companionCover = Txt::findCompanionCoverImage(filepath);
     if (companionCover.empty()) return false;
@@ -1186,7 +1186,11 @@ bool Epub::generateThumbBmpForCover(int height, const std::string& coverImageHre
   }
 
   if (Txt::isTxtOrMd(filepath)) {
-    return Txt::convertCoverImageToBmp(coverImageHref, getThumbBmpPath(height), height);
+    const bool converted = Txt::convertCoverImageToBmp(coverImageHref, getThumbBmpPath(height), height);
+#if CROSSPOINT_GRAY_UI_FULL_TONE
+    if (converted) markThumbWithoutGray(getThumbBmpPath(height));
+#endif
+    return converted;
   }
 
   if (FsHelpers::hasJpgExtension(coverImageHref)) {
@@ -1275,9 +1279,14 @@ bool Epub::generateThumbBmpForCover(int height, const std::string& coverImageHre
     LOG_DBG("EBP", "Generated thumb BMP from PNG cover image, success: %s", success ? "yes" : "no");
     return success;
   } else if (FsHelpers::hasGifExtension(coverImageHref)) {
-    return generateGifBmp(*this, coverImageHref, getThumbBmpPath(height), [height](HalFile& gif, Print& bmp) {
-      return GifToBmpConverter::gifFileTo1BitBmpStreamWithSize(gif, bmp, height * 0.6, height);
-    });
+    const bool converted =
+        generateGifBmp(*this, coverImageHref, getThumbBmpPath(height), [height](HalFile& gif, Print& bmp) {
+          return GifToBmpConverter::gifFileTo1BitBmpStreamWithSize(gif, bmp, height * 0.6, height);
+        });
+#if CROSSPOINT_GRAY_UI_FULL_TONE
+    if (converted) markThumbWithoutGray(getThumbBmpPath(height));
+#endif
+    return converted;
   } else {
     LOG_ERR("EBP", "Cover image is not a supported format, skipping thumbnail");
   }

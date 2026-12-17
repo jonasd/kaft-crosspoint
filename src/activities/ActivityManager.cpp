@@ -237,7 +237,7 @@ void ActivityManager::loop() {
       if (stackActivities.empty()) {
         LOG_DBG("ACT", "No more activities on stack, going home");
         lock.unlock();  // goHome may acquire its own lock
-        goHome(HomeMenuItem::NONE, cleanHome);
+        goHome(cleanHome);
         continue;  // Will launch goHome immediately
 
       } else {
@@ -440,7 +440,7 @@ void ActivityManager::goHome(bool cleanInitialRefresh) {
     const auto isReader = [](const Activity* a) { return a && (a->name == "EpubReader" || a->name == "XtcReader"); };
     bool fromBook = isReader(currentActivity.get());
     for (const auto& a : stackActivities) fromBook = fromBook || isReader(a.get());
-    if (fromBook || initialMenuItem == HomeMenuItem::SETTINGS_MENU) cleanInitialRefresh = true;
+    if (fromBook) cleanInitialRefresh = true;
   }
 #endif
   // EEGO A4: after a gray reader page, a fast refresh leaves the page ghosting
