@@ -58,6 +58,7 @@
 #include "components/icons/hiResIcons.h"
 #include "UiFontIds.h"
 #include "fontIds.h"
+#include "platform/S31TlsMemory.h"
 #include "platform/UsbSerialJtagHandoff.h"
 #include "sync/SyncEngine.h"
 #include "util/AutoWarmth.h"
@@ -773,6 +774,7 @@ void setup() {
     WiFi.onEvent(applyTxCap, ARDUINO_EVENT_WIFI_AP_START);
   }
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  useS31PsramForTls();
   // The AP dropped the S31 for missing ACKs (802.11 reason 34) seconds after
   // joining and NTP replies went missing. Alongside the profile's 15 dBm TX cap:
   // no modem sleep from station start (the web server only turns it off once it

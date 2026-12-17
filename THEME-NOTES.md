@@ -490,6 +490,12 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   (it needs a screen-sized buffer); a saved "Show reader menu: Off" now behaves
   as Tap. Kaft is only supported on the Metalio and, as an experiment, the X4 Pro.
 
+- On the Metalio Plus, HTTPS memory goes to PSRAM (`useS31PsramForTls`,
+  `src/platform/S31TlsMemory.cpp`, called once in `setup()`). With it in
+  internal RAM, Wi-Fi had too little left to send, and the Plugin Hub failed
+  with a fetch error on a working connection.
+  It covers everything that uses wolfSSL, protected books included.
+
 ### Button mapping (Settings > Controls)
 
 Figma "Button mapping" (node 308:68959; per-device screens 338:59519 Metalio 4 Plus and 338:59534
