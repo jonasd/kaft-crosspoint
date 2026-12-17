@@ -385,9 +385,9 @@ void ReaderToolbarUi::buildSheet(UiScreen& screen) {
   }
 
   // Title row: home (left), book title (centre), frontlight (right). Its 40 px
-  // boxes sit where KaftHeader puts every other screen's title row: 12 above
+  // boxes sit where KaftHeader puts every other screen's title row: 8 above
   // the row's 1 px foot, so the gap under the status bar matches.
-  const int titleY = headerTop + headerRowH - px(r, 1) - px(r, 12) - button;
+  const int titleY = headerTop + headerRowH - px(r, 1) - px(r, 8) - button;
   int headerHits = 0;
   for (int i = 0; i < sheet_.count; ++i) {
     Item& it = sheet_.items[i];
