@@ -7,6 +7,7 @@
 #include <HalGPIO.h>
 #include <I18n.h>
 #include <Logging.h>
+#include <Memory.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -15,6 +16,7 @@
 #include "CrossPointSettings.h"
 #include "MappedInputManager.h"
 #include "SilentRestart.h"
+#include "activities/settings/SettingsActivity.h"
 #include "components/UITheme.h"
 #include "components/UIThemeTokens.h"
 #include "components/icons/customListIcons.h"
@@ -249,7 +251,10 @@ void FrontlightPanelActivity::adjustWarmth(const int delta) {
 }
 
 void FrontlightPanelActivity::toggleWarmth() {
-  if (warmthFollowsSchedule()) return;
+  if (warmthFollowsSchedule()) {
+    openAutoWarmthSettings();
+    return;
+  }
   if (warmth > 0) {
     warmRestore = warmth;
     warmth = 0;
@@ -268,6 +273,19 @@ void FrontlightPanelActivity::toggleLight() {
 }
 
 void FrontlightPanelActivity::close() { finish(); }
+
+// While the schedule owns the warmth, its button opens Settings > Auto warmth.
+// Back from there closes the panel too, so the screen below repaints whole.
+void FrontlightPanelActivity::openAutoWarmthSettings() {
+  persistLightSettings();
+  auto activity = makeUniqueNoThrow<SettingsActivity>(renderer, mappedInput, SettingsSection::Display,
+                                                      SettingsGroup::AutoWarmth);
+  if (!activity) {
+    LOG_ERR("FLP", "OOM: auto warmth settings");
+    return;
+  }
+  startActivityForResult(std::move(activity), [this](const ActivityResult&) { close(); });
+}
 
 bool FrontlightPanelActivity::handleHomeGesture() {
   close();
@@ -429,8 +447,12 @@ void FrontlightPanelActivity::buildThemedPanel(UiScreen& screen) {
   if (state.autoWarmth) state.percent[1] = Frontlight.warmth();
   for (int i = 0; i < 2; ++i) {
     if (ccLayout.track[i].width <= 0) continue;
-    // The warmth row is drawn disabled while auto warmth runs: no hit rects, so it takes no input.
-    if (i == 1 && state.autoWarmth) continue;
+    // The warmth row is drawn disabled while auto warmth runs: only its button, which opens
+    // the auto warmth settings, takes input.
+    if (i == 1 && state.autoWarmth) {
+      if (ccLayout.toggle[i].width > 0) frame.hit(fr(ccLayout.toggle[i]), ACTION_WARMTH_TOGGLE, 0, kTouch);
+      continue;
+    }
     frame.hit(fr(ccLayout.track[i]), static_cast<fui::ActionId>(sliders[i]), 0, kTouch | fui::InputDrag);
     frame.hit(fr(ccLayout.minus[i]), static_cast<fui::ActionId>(steps[i]), -BRIGHTNESS_STEP, kTouch);
     frame.hit(fr(ccLayout.plus[i]), static_cast<fui::ActionId>(steps[i]), BRIGHTNESS_STEP, kTouch);
