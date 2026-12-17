@@ -135,6 +135,8 @@ class WifiSelectionActivity final : public Activity, private UiAppHost {
   static void onRowEvent(const freeink::ui::ActionEvent& event, void* user);
   static void onScanEvent(const freeink::ui::ActionEvent& event, void* user);
   void buildListScreen(UiScreen& screen);
+  bool onlyHiddenRow() const;
+  int bottomRowTop() const;
   void openSavePrompt();
   void openForgetPrompt();
   void onPromptDismissed();

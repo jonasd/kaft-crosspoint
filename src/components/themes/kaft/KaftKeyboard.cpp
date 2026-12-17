@@ -241,3 +241,32 @@ void KaftTheme::drawKeyboard(const GfxRenderer& renderer, const fui::Rect& panel
     }
   }
 }
+
+// Figma "Rename file" field: a 2 design px ink border, 8 radius, paper inside. The caller passes the box.
+void KaftTheme::drawTextField(const GfxRenderer& renderer, const Rect rect, const int /*textWidth*/,
+                              const bool /*cursorMode*/, const int /*contentStartX*/,
+                              const int /*contentWidth*/) const {
+  drawRing(renderer, rect, designToLogical(renderer, KEY_RADIUS), designToLogical(renderer, BORDER));
+}
+
+// The 40 design px clear button: surface/placeholder plate, r 8, with the 24 px clear icon centred.
+void KaftTheme::drawTextFieldClear(const GfxRenderer& renderer, const Rect button) const {
+  kaftPlate(renderer, button, designToLogical(renderer, KEY_RADIUS), true, true, false);
+  const int icon = designToLogical(renderer, 24);
+  drawMaskArt(renderer, icon_k_clear, KAFT_ICON_SRC, button.x + (button.width - icon) / 2,
+              button.y + (button.height - icon) / 2, icon, true);
+}
+
+// Allo Regular 14 in text/secondary, centred in the band above the keys.
+void KaftTheme::drawKeyboardHint(const GfxRenderer& renderer, const Rect band, const char* text) const {
+  const int font = UI_SMALL_FONT_ID;
+  const std::string line = renderer.truncatedText(font, text, band.width - 2 * designToLogical(renderer, 16));
+  const int w = renderer.getTextWidth(font, line.c_str());
+  const int h = renderer.getLineHeight(font);
+  const int x = band.x + (band.width - w) / 2;
+  const int y = band.y + (band.height - h) / 2;
+  renderer.drawText(font, x, y, line.c_str(), true);
+#if CROSSPOINT_GRAY_UI
+  if (renderer.isGrayFrame()) renderer.tintGray(x, y, w, h, KaftShade::SECONDARY);
+#endif
+}

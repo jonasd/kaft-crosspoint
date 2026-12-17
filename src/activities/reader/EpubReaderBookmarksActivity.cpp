@@ -53,10 +53,11 @@ void EpubReaderBookmarksActivity::rebuildBookmarkRowItems() {
   for (const auto& bookmark : bookmarks) {
     const auto tocIndex = epub->getTocIndexForSpineIndex(bookmark.computedSpineIndex);
     const auto tocTitle = (tocIndex >= 0) ? epub->getTocItem(tocIndex).title : tr(STR_UNNAMED);
-    std::string subtitle = std::to_string((int)(std::clamp(bookmark.percentage, 0.0f, 1.0f) * 100.0f + 0.5f)) + "% - ";
+    // "8%, 11/11, 1. The pier" (Figma Bookmarks 473:17814).
+    std::string subtitle = std::to_string((int)(std::clamp(bookmark.percentage, 0.0f, 1.0f) * 100.0f + 0.5f)) + "%, ";
     if (bookmark.computedChapterPageCount > 0) {
       subtitle += std::to_string(bookmark.computedChapterProgress + 1) + "/" +
-                  std::to_string(bookmark.computedChapterPageCount) + " - ";
+                  std::to_string(bookmark.computedChapterPageCount) + ", ";
     }
     subtitle += tocTitle;
     bookmarkSubtitles.push_back(std::move(subtitle));
@@ -155,7 +156,7 @@ void EpubReaderBookmarksActivity::startRename() {
   app.clearTapFlash();
   const int renameIndex = nav.selected;
   auto keyboard =
-      makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_RENAME), bookmarks[renameIndex].name,
+      makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_RENAME_BOOKMARK), bookmarks[renameIndex].name,
                                                BookmarkEntry::MAX_NAME_LENGTH, InputType::Text);
   if (!keyboard) {
     LOG_ERR("EPB", "OOM: bookmark rename keyboard");
@@ -248,15 +249,18 @@ void EpubReaderBookmarksActivity::deleteSelectedBookmark() {
   requestUpdate(true);
 }
 
+const char* EpubReaderBookmarksActivity::headerTitle() const { return tr(STR_BOOKMARKS); }
+
 void EpubReaderBookmarksActivity::buildScreen(UiScreen& screen) {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
-  // Content: the safe area minus the title band render() paints.
+  // Content: the safe area minus the header band drawChrome paints.
   screen.setContentMarginFromScreen(fui::Insets{
       static_cast<int16_t>(safe.y + metrics.topPadding + metrics.headerHeight),
       static_cast<int16_t>(renderer.getScreenWidth() - (safe.x + safe.width)),
       static_cast<int16_t>(renderer.getScreenHeight() - (safe.y + safe.height)), static_cast<int16_t>(safe.x)});
-  screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
+  // Kaft rows start directly under the header divider (Figma 473:17814).
+  if (!GUI.hasRowList()) screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
 
   if (bookmarks.empty()) {
     screen.centeredText(tr(STR_NO_BOOKMARKS), screen.theme().bodyText);
@@ -279,41 +283,15 @@ void EpubReaderBookmarksActivity::buildScreen(UiScreen& screen) {
   props.action = ACTION_ROW;
   // Tap opens; long-press shows bookmark actions (physical buttons stay in loop()).
   props.inputMask = fui::InputTouch | fui::InputLongPress;
+  const bool themed = prepareThemedRows(props);
   syncListViewport(screen, props);
 #if FREEINK_CAP_TOUCH
   configureSwipeDelete(screen, props);
 #endif
-  screen.list(props);
+  drawRows(screen, props, themed);
 }
 
-void EpubReaderBookmarksActivity::render(RenderLock&&) {
-  renderer.clearScreen();
-
-  const auto pageWidth = renderer.getScreenWidth();
-  const auto orientation = renderer.getOrientation();
-  // Landscape orientation: reserve a horizontal gutter for button hints.
-  const bool isLandscapeCw = orientation == GfxRenderer::Orientation::LandscapeClockwise;
-  const bool isLandscapeCcw = orientation == GfxRenderer::Orientation::LandscapeCounterClockwise;
-  // Inverted portrait: reserve vertical space for hints at the top.
-  const bool isPortraitInverted = orientation == GfxRenderer::Orientation::PortraitInverted;
-  const int hintGutterWidth = (isLandscapeCw || isLandscapeCcw) ? 40 : 0;
-  // Landscape CW places hints on the left edge; CCW keeps them on the right.
-  const int contentX = isLandscapeCw ? hintGutterWidth : 0;
-  const int contentWidth = pageWidth - hintGutterWidth;
-  const int contentY = isPortraitInverted ? 50 : 0;
-
-  // Manual centering to honor content gutters.
-  const int titleX =
-      contentX + (contentWidth - renderer.getTextWidth(UI_12_FONT_ID, tr(STR_BOOKMARKS), EpdFontFamily::BOLD)) / 2;
-  renderer.drawText(UI_12_FONT_ID, titleX, 15 + contentY, tr(STR_BOOKMARKS), true, EpdFontFamily::BOLD);
-
-  renderUi();
-
+void EpubReaderBookmarksActivity::render(RenderLock&& lock) {
   if (confirmPopup.processRender(renderer, mappedInput)) return;
-
-  const auto confirmLabel = bookmarks.size() > 0 ? tr(STR_SELECT) : "";
-  const auto labels = mappedInput.mapLabels(tr(STR_BACK), confirmLabel, tr(STR_DIR_UP), tr(STR_DIR_DOWN));
-  GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
-
-  renderer.displayBuffer();
+  UiListActivity::render(std::move(lock));
 }

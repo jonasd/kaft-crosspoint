@@ -11,8 +11,7 @@
 
 class EpubReaderBookmarksActivity final : public UiListActivity {
   // The list rides the UiListActivity scaffold (themed rows, touch routing);
-  // the title keeps its legacy draw, and OptionPopup keeps its legacy overlay
-  // rendering for the delete confirmation.
+  // OptionPopup keeps its legacy overlay rendering for the delete confirmation.
   std::shared_ptr<Epub> epub;
   std::string epubPath;
   std::vector<BookmarkEntry> bookmarks;
@@ -35,6 +34,9 @@ class EpubReaderBookmarksActivity final : public UiListActivity {
  private:
   int listCount() const override { return static_cast<int>(bookmarks.size()); }
   void buildScreen(UiScreen& screen) override;
+  const char* headerTitle() const override;
+  UIIcon rowIcon(int) const override { return UIIcon::Bookmark; }
+  uint8_t rowSubtitleLines() const override { return 1; }
   void activateIndex(int index) override;
   void onRowLongPress(int index) override;
 #if FREEINK_CAP_TOUCH

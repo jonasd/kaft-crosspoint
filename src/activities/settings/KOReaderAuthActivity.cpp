@@ -93,10 +93,10 @@ void KOReaderAuthActivity::render(RenderLock&&) {
     drawStatusMessage(renderer, area, statusMessage.c_str(), nullptr);
   } else if (state == SUCCESS) {
     drawStatusMessage(renderer, area, mode == Mode::SIGN_UP ? tr(STR_ACCOUNT_CREATED) : tr(STR_AUTH_SUCCESS),
-                      tr(STR_SYNC_READY));
+                      tr(STR_SYNC_READY), 0, MessageIcon::CrossPoint);
   } else if (state == FAILED) {
     drawStatusMessage(renderer, area, mode == Mode::SIGN_UP ? tr(STR_SIGNUP_FAILED) : tr(STR_AUTH_FAILED),
-                      errorMessage.c_str());
+                      errorMessage.c_str(), 0, MessageIcon::Lock);
   }
 
   const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");

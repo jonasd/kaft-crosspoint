@@ -28,9 +28,10 @@ int D(const GfxRenderer& r, const int px) { return designToLogical(r, px); }
 
 // Options that delete or forget something get a trash icon before the label.
 // Matched by label so the shared OptionPopup needs no flag; callers pass the
-// bare tr(STR_DELETE) / tr(STR_FORGET_BUTTON) / tr(STR_REMOVE_FROM_DEVICE) (the book sheet).
+// bare tr(STR_DELETE) / tr(STR_FORGET_BUTTON) / tr(STR_CLEAR_BUTTON) (the reading cache) /
+// tr(STR_REMOVE_FROM_DEVICE) (the book sheet).
 bool isDeleteAction(const std::string& label) {
-  for (const char* text : {tr(STR_DELETE), tr(STR_FORGET_BUTTON), tr(STR_REMOVE_FROM_DEVICE)}) {
+  for (const char* text : {tr(STR_DELETE), tr(STR_FORGET_BUTTON), tr(STR_CLEAR_BUTTON), tr(STR_REMOVE_FROM_DEVICE)}) {
     if (label == text) return true;
   }
   return false;

@@ -2,6 +2,7 @@
 
 #include <GfxRenderer.h>
 
+#include "components/UITheme.h"
 #include "fontIds.h"
 
 void FullScreenMessageActivity::onEnter() {
@@ -11,6 +12,10 @@ void FullScreenMessageActivity::onEnter() {
   const auto top = (renderer.getScreenHeight() - height) / 2;
 
   renderer.clearScreen();
-  renderer.drawCenteredText(UI_10_FONT_ID, top, text.c_str(), true, style);
+  if (icon != MessageIcon::None && UITheme::getInstance().isKaft()) {
+    drawMessageScreen(renderer, icon, text.c_str(), nullptr);  // Figma "No SD card": no status bar or header
+  } else {
+    renderer.drawCenteredText(UI_10_FONT_ID, top, text.c_str(), true, style);
+  }
   renderer.displayBuffer(refreshMode);
 }

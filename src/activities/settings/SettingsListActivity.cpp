@@ -11,6 +11,7 @@
 #include "MappedInputManager.h"
 #include "SettingsActivity.h"
 #include "activities/home/FileBrowserActivity.h"
+#include "activities/plugins/PluginCatalogActivity.h"
 #include "components/MaskIcon.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
@@ -161,7 +162,16 @@ void SettingsListActivity::activateIndex(const int index) {
       }
       return;
     case Row::Plugins:
-      activityManager.goToPlugins();
+      // A child of Settings too: Back on the plugin list returns here, not home.
+      if (auto activity = makeUniqueNoThrow<PluginCatalogActivity>(renderer, mappedInput, /*rootMode=*/false)) {
+        startActivityForResult(std::move(activity), [this](const ActivityResult&) {
+          countPlugins();  // A plugin may have been uninstalled.
+          rebuildRows();
+          requestUpdate();
+        });
+      } else {
+        LOG_ERR("SETTINGS", "OOM: PluginCatalogActivity");
+      }
       return;
     case Row::Section:
       openSection(rowSections_[index]);
@@ -179,6 +189,7 @@ void SettingsListActivity::openSection(const SettingsSection section) {
   startActivityForResult(std::move(activity), [this, section](const ActivityResult&) {
     if (section == SettingsSection::Network) countPlugins();
     rebuildRows();
+    nav.selected = rowOf(section);  // The Plugins row may have come or gone.
     // A theme change inside the section must restyle this screen too.
     resetUi();
     requestUpdate();

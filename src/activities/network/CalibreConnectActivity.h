@@ -31,6 +31,7 @@ class CalibreConnectActivity final : public Activity {
   bool exitRequested = false;
 
   void renderServerRunning() const;
+  void renderRunningKaft() const;
 
   void onWifiSelectionComplete(bool connected);
   void startWebServer();

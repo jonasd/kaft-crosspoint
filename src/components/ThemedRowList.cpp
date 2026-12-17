@@ -34,15 +34,14 @@ bool prepareThemedRowList(const GfxRenderer& renderer, fui::ListProps& props) {
 }
 
 // Same contract as fui::list for what the activities rely on: virtualized from
-// topIndex, one hit rect per fully drawn row (plus the revealed delete cell),
-// viewport feedback to props.nav, scroll indicator. A section heading becomes a
-// band above its row; options.partialRow draws a clipped trailing row.
+// topIndex, one hit rect per fully drawn row, viewport feedback to props.nav,
+// scroll indicator. A section heading becomes a band above its row;
+// options.partialRow draws a clipped trailing row.
 int drawThemedRowList(UiAppHost::UiScreen& screen, const GfxRenderer& renderer, const fui::ListProps& props,
                        const ThemedRowOptions& options) {
   if (props.count == 0 || (!props.items && !props.rowProvider)) return 0;
   auto& frame = screen.frame();
   const fui::Rect area = screen.body();
-  const int revealWidth = GUI.rowListRevealWidth(renderer);
   const int headingHeight = GUI.rowListHeadingHeight(renderer);
   const uint16_t top = std::min<uint16_t>(props.topIndex, props.count - 1);
   const fui::Rect previousClip = frame.target().clipRect();
@@ -97,20 +96,12 @@ int drawThemedRowList(UiAppHost::UiScreen& screen, const GfxRenderer& renderer, 
       if (hit.height > 0)
         frame.hit(hit, props.action, item.actionValue, partial ? fui::InputTouch : props.inputMask, state);
     }
-    const bool revealed = !partial && props.reveal && props.reveal->index == static_cast<int16_t>(i);
-    if (revealed && props.reveal->action != fui::NO_ACTION) {
-      const int cellH = row.height - designToLogical(renderer, 1);
-      frame.hit(fui::Rect{static_cast<int16_t>(row.right() - revealWidth), row.y, static_cast<int16_t>(revealWidth),
-                          static_cast<int16_t>(cellH)},
-                props.reveal->action, item.actionValue, fui::InputTouch, fui::StateNormal);
-    }
     if (!partial) state = frame.stateFor(props.action, item.actionValue, state);
     // A touch hides the cursor row; a finger's press (focus/active) still shows.
     const bool highlight =
         !partial && (fui::hasState(state, fui::StateFocused) || fui::hasState(state, fui::StateActive) ||
                      (fui::hasState(state, fui::StateSelected) && !focusvis::hidden()));
-    GUI.drawRowListRow(renderer, Rect(full.x, full.y, full.width, full.height), spec, highlight,
-                       revealed ? revealWidth : 0);
+    GUI.drawRowListRow(renderer, Rect(full.x, full.y, full.width, full.height), spec, highlight);
     if (partial) {
       frame.target().setClipRect(previousClip);
       break;

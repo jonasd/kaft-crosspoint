@@ -58,9 +58,16 @@ Kaft gray is a tone the X4 Pro can show.
     asks for one Direct frame, which flashes once to clear what the overlay
     steps left on the panel. kaft.md's "a scroll step is one fast refresh"
     holds for the steps; the clean-up frame comes after them.
+- **Light icons keep their shape.** A light gray icon's soft edge would round
+  to paper, so on this panel its edge pixels take the full light tone
+  (`plotCoverage`); light icons keep their stroke width.
+- **Wi-Fi off, Wi-Fi not connected and Bluetooth off are dark gray** in the
+  status bar: the light tone is too faint at that size. Bluetooth off then
+  matches Bluetooth waiting for a remote until it gets its own off shape.
 - **UI is never dithered.** Book covers are the exception: on a four-tone panel
-  they are dithered between the four tones (`recordBitmapGray`), so they keep
-  their shading.
+  they are dithered between the four tones (`recordBitmapGray`, and
+  `drawGrayImage` for the Reading tab's kept covers), so they keep their
+  shading.
 - **Book pages** keep CrossPoint's path, tuned for this panel: a
   black-and-white page, then a gray pass that smooths text edges. Kaft's
   progress bar is black in the black-and-white page; its light track is
@@ -79,6 +86,8 @@ Kaft gray is a tone the X4 Pro can show.
   (`src/ReaderFontSizes.*`): "12pt" looks like 12pt printed on paper. The stored
   setting keeps CrossPoint's unit, so a reader's text size does not change
   after updating. The smallest size is about 4 real points on each board.
+  The built-in Allo takes every stored size from 12 to 18
+  (`BUILTIN_READER_SIZES`), so the X4 Pro steps 8, 9, 10, 11, 12 pt.
 - At a UI scale other than 1.0, built-in fonts are enlarged by
   `lib/GfxRenderer/ScaledFont.cpp`. It reads glyphs through `glyphAt()`,
   because the build packs built-in glyph tables.

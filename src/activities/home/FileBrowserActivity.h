@@ -20,6 +20,8 @@ class FileBrowserActivity final : public UiListActivity {
   void startRename();
   void renameSelectedFile(const std::string& oldPath, const std::string& oldEntry, const std::string& newStem,
                           const std::string& extension);
+  // Renames a folder; the state of every book inside (caches, bookmarks, recents, finished marks) follows.
+  void renameSelectedFolder(const std::string& oldPath, const std::string& oldEntry, const std::string& newName);
   void deleteSelected();
 
   Mode mode = Mode::Books;
@@ -31,6 +33,7 @@ class FileBrowserActivity final : public UiListActivity {
   std::vector<std::string> files;
   std::unique_ptr<char[]> fileNameBuffer;
   OptionPopup optionPopup;
+  bool redrawSheetBackground = false;  // guarded by the render lock
 
   // Pull-based rows: the SDK list resolves each drawn row on demand through
   // provideRow() (fui::ListProps::rowProvider), so the only per-file

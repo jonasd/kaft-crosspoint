@@ -18,7 +18,13 @@ class OpdsServerListActivity final : public UiListActivity {
   void onEnter() override;
 
  private:
+  static constexpr freeink::ui::ActionId ACTION_ADD = ACTION_USER;
   int listCount() const override { return getItemCount(); }
+  UIIcon rowIcon(int index) const override;
+  static bool hasAddRow();
+  int folderIndex() const;
+  static void onAddEvent(const freeink::ui::ActionEvent& event, void* user);
+  void addServer();
   bool rowValueMedium(int) const override { return true; }
   // A full-screen radio list; `apply` runs when a choice is made, then it is saved.
   void openChoice(StrId title, std::vector<StrId> labels, int current, std::function<void(int)> apply);

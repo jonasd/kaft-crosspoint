@@ -27,7 +27,10 @@
 #include "OpdsTokenStore.h"
 #include "activities/util/DetailsActivity.h"
 #include "activities/util/KeyboardEntryActivity.h"
+#include "components/MaskIcon.h"
+#include "components/ThemedRowList.h"
 #include "components/UITheme.h"
+#include "components/themes/kaft/KaftReaderMenu.h"
 #include "components/icons/opdsIcons.h"
 #include "network/HttpDownloader.h"
 #include "network/LcpDevice.h"
@@ -193,6 +196,8 @@ const char* OpdsBookBrowserActivity::browserTitle() const {
 
 void OpdsBookBrowserActivity::buildScreen(UiScreen& screen) {
   screenHeader(screen, browserTitle());
+  // Themed rows run flush under the header (before the pagination bar takes its band).
+  if (GUI.hasRowList()) setThemedListMargins(renderer, screen);
   if (buildStatusScreen(screen, /*boldError=*/false, /*showDownloadTotal=*/true)) return;
   buildBrowsingScreen(screen);
 }
@@ -201,6 +206,29 @@ void OpdsBookBrowserActivity::buildScreen(UiScreen& screen) {
 // last links. Prev and Next always show when the feed is paginated (the
 // unavailable direction is disabled); First/Last appear only when advertised.
 void OpdsBookBrowserActivity::buildPaginationBar(UiScreen& screen) {
+  if (GUI.hasRowList()) {
+    // Kaft: the list pager (divider, chevrons, "Page x of y"), as in the reader's sheets.
+    const int16_t h = static_cast<int16_t>(GUI.rowListMinHeight(renderer));
+    const fui::Rect band = screen.takeBottom(h);
+    const fui::Rect frameRect = screen.frame().screen();
+    const Rect bar{frameRect.x, band.y, frameRect.width, band.height};
+    char pageText[32] = "";
+    if (pageCurrent > 0 && pageTotal > 0) {
+      snprintf(pageText, sizeof(pageText), tr(STR_PAGE_OF), pageCurrent, pageTotal);
+    }
+    GUI.drawRowPager(renderer, bar, pageText, !pagePrevHref.empty(), !pageNextHref.empty());
+    const Rect inner{bar.x, bar.y + designToLogical(renderer, 1), bar.width, bar.height - designToLogical(renderer, 1)};
+    const Rect prev = kaftReaderPagerPrevRect(renderer, inner);
+    const Rect next = kaftReaderPagerNextRect(renderer, inner);
+    const auto hit = [&](const Rect& r, const int16_t value) {
+      screen.frame().hit(fui::Rect{static_cast<int16_t>(r.x), static_cast<int16_t>(r.y), static_cast<int16_t>(r.width),
+                                   static_cast<int16_t>(r.height)},
+                         ACTION_PAGE, value, fui::InputTouch);
+    };
+    if (!pagePrevHref.empty()) hit(prev, PAGE_PREV);
+    if (!pageNextHref.empty()) hit(next, PAGE_NEXT);
+    return;
+  }
   // Backward arrows on the left, forward arrows on the right, "Page N of M"
   // between them when the feed reports its pagination.
   fui::TabItem left[2], right[2];
@@ -272,8 +300,24 @@ void OpdsBookBrowserActivity::buildBrowsingScreen(UiScreen& screen) {
   props.action = ACTION_ROW;
   props.inputMask = fui::InputTouch;  // physical buttons stay in loop()
   props.valueInset = 8;               // air between the nav chevron and the row edge
+  if (prepareThemedRows(props)) {
+    // Figma "OPDS catalog": themed rows, folders with a trailing triangle, books with their author.
+    syncListViewport(screen, props);
+    drawRows(screen, props, true);
+    return;
+  }
   syncListViewport(screen, props);
   screen.list(props);
+}
+
+UIIcon OpdsBookBrowserActivity::rowIcon(const int index) const {
+  if (index < 0 || index >= static_cast<int>(entries.size())) return UIIcon::None;
+  return entries[index].type == OpdsEntryType::BOOK ? UIIcon::FileBook : UIIcon::FileFolder;
+}
+
+UIIcon OpdsBookBrowserActivity::rowTrailingIcon(const int index) const {
+  if (index < 0 || index >= static_cast<int>(entries.size())) return UIIcon::None;
+  return entries[index].type == OpdsEntryType::NAVIGATION ? UIIcon::NextTertiary : UIIcon::None;
 }
 
 void OpdsBookBrowserActivity::drawFooter() {
@@ -302,7 +346,16 @@ void OpdsBookBrowserActivity::drawFooter() {
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 }
 
+void OpdsBookBrowserActivity::retryBrowse() {
+  if (retryDownload) {
+    downloadBook(detailBook);
+    return;
+  }
+  startBrowse();
+}
+
 void OpdsBookBrowserActivity::startBrowse() {
+  retryDownload = false;
   {
     RenderLock lock;
     releaseEntries();  // harmless when already empty
@@ -418,7 +471,10 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
   // Rows first: the render task reads rowItems once the state is BROWSING.
   rebuildRowItems();
   state = entries.empty() ? State::ERROR : State::BROWSING;
-  if (entries.empty()) errorMessage = tr(STR_NO_ENTRIES);
+  if (entries.empty()) {
+    errorMessage = tr(STR_NO_ENTRIES);
+    errorIcon = BaseTheme::EmptyIcon::List;
+  }
   lock.unlock();
   requestUpdate();
 }
@@ -436,7 +492,12 @@ void OpdsBookBrowserActivity::rebuildRowItems() {
     item.label = entry.id == OPDS_SEE_ALL_ID ? tr(STR_OPDS_SEE_ALL) : entry.title.c_str();
     if (!entry.heading.empty()) item.sectionHeading = entry.heading.c_str();
     if (entry.type == OpdsEntryType::BOOK && !entry.author.empty()) item.subtitle = entry.author.c_str();
-    if (entry.type == OpdsEntryType::NAVIGATION) item.value = entry.detail.empty() ? ">" : entry.detail.c_str();
+    // Kaft marks folders with the trailing triangle (rowTrailingIcon), so ">" is only for other themes.
+    if (entry.type == OpdsEntryType::NAVIGATION && !GUI.hasRowList()) {
+      item.value = entry.detail.empty() ? ">" : entry.detail.c_str();
+    } else if (entry.type == OpdsEntryType::NAVIGATION && !entry.detail.empty()) {
+      item.value = entry.detail.c_str();
+    }
     // Purchases show their price in the value column.
     if (entry.type == OpdsEntryType::BOOK && entry.purchase && !entry.detail.empty()) item.value = entry.detail.c_str();
     item.actionValue = static_cast<int16_t>(rowItems.size());
@@ -534,6 +595,7 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book) {
     downloadLcpBook(book);
     return;
   }
+  retryDownload = true;
   beginDownload(book.title);
 
   // Build full download URL relative to the current feed, not the root server URL
@@ -607,6 +669,7 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book) {
 // From there the standard protected-read path opens it; the reader itself
 // carries no LCP knowledge.
 void OpdsBookBrowserActivity::downloadLcpBook(const OpdsEntry& book) {
+  retryDownload = true;
   beginDownload(book.title);
 
   const std::string feedUrl = UrlUtils::buildUrl(server.url, currentPath);
@@ -909,6 +972,7 @@ void OpdsBookBrowserActivity::openPublicationDetail(const OpdsEntry& entry) {
   spec.descriptionHtml = true;  // publication documents may carry markup; plain text parses as-is
   spec.actionLabel = acquireLabel(publication.availability);
 
+  dropStatusLine();  // the book page has its own header
   auto details = makeUniqueNoThrow<DetailsActivity>(renderer, mappedInput, std::move(spec));
   if (!details) {
     LOG_ERR("OPDS", "OOM: publication details");

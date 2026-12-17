@@ -13,6 +13,7 @@
 #include "MappedInputManager.h"
 #include "SilentRestart.h"
 #include "activities/network/WifiSelectionActivity.h"
+#include "components/StatusLine.h"
 #include "components/StatusMessage.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -21,8 +22,10 @@ void ClockSyncActivity::onEnter() {
   Activity::onEnter();
   state = SYNCING;
   syncedTime[0] = '\0';
+  quiet = false;
 
   if (WiFi.status() == WL_CONNECTED) {
+    quiet = UITheme::getInstance().isKaft();
     requestUpdate();
     return;
   }
@@ -83,14 +86,26 @@ void ClockSyncActivity::runSync() {
     snprintf(syncedTime, sizeof(syncedTime), "%s", buf);
   }
   state = SUCCESS;
+  if (quiet) {
+    // Kaft: back on the Clock screen, with the result in its status row (Figma comment on "Clock synced").
+    statusline::set(tr(STR_CLOCK_SYNC_OK), statusline::Tone::Note, statusline::NOTE_MS);
+    finish();
+    return;
+  }
   requestUpdate();
 }
 
 void ClockSyncActivity::loop() {
   if (state == SYNCING) {
-    // First-tick: render the "Syncing..." screen, then perform the (blocking) sync.
-    // requestUpdateAndWait below forces the render before we block on WiFi.
-    requestUpdateAndWait();
+    if (quiet) {
+      // Kaft draws no screen: "Setting the clock" goes over the Clock screen below, then the sync blocks.
+      RenderLock lock(*this);
+      statusline::show(renderer, tr(STR_STATUS_SETTING_CLOCK), statusline::Tone::Working);
+    } else {
+      // First-tick: render the "Syncing..." screen, then perform the (blocking) sync.
+      // requestUpdateAndWait below forces the render before we block on WiFi.
+      requestUpdateAndWait();
+    }
     runSync();
     return;
   }
@@ -106,6 +121,9 @@ void ClockSyncActivity::loop() {
 }
 
 void ClockSyncActivity::render(RenderLock&&) {
+  // Kaft's sync phase draws nothing: the screen below stays for the status line to paint over.
+  if (state == SYNCING && quiet) return;
+
   const auto& metrics = UITheme::getInstance().getMetrics();
   const auto pageWidth = renderer.getScreenWidth();
   renderer.clearScreen();
@@ -128,10 +146,11 @@ void ClockSyncActivity::render(RenderLock&&) {
       break;
     }
     case NO_WIFI:
-      drawStatusMessage(renderer, area, tr(STR_CLOCK_SYNC_NO_WIFI), tr(STR_CLOCK_SYNC_NO_WIFI_HINT));
+      drawStatusMessage(renderer, area, tr(STR_CLOCK_SYNC_NO_WIFI), tr(STR_CLOCK_SYNC_NO_WIFI_HINT), 0,
+                        MessageIcon::WifiFailed);
       break;
     case FAILED:
-      drawStatusMessage(renderer, area, tr(STR_CLOCK_SYNC_FAIL), tr(STR_CHECK_SERIAL_OUTPUT));
+      drawStatusMessage(renderer, area, tr(STR_CLOCK_SYNC_FAIL), tr(STR_CHECK_SERIAL_OUTPUT), 0, MessageIcon::Error);
       break;
   }
 

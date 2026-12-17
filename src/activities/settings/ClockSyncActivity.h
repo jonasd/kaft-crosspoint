@@ -15,12 +15,15 @@ class ClockSyncActivity final : public Activity {
   void loop() override;
   bool skipLoopDelay() override { return true; }
   void render(RenderLock&&) override;
+  bool wantsGrayFrame() const override { return !(quiet && state == SYNCING); }
 
  private:
   enum State { SYNCING, SUCCESS, NO_WIFI, FAILED };
   State state = SYNCING;
   char syncedTime[16] = {0};
   bool shouldTearDownWifiOnExit = false;
+  // Kaft with Wi-Fi already up: no screen of its own, the result goes to the Clock screen's status row.
+  bool quiet = false;
 
   void runSync();
   void launchWifiSelection();

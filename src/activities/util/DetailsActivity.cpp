@@ -14,7 +14,13 @@
 #include "MappedInputManager.h"
 #include "activities/reader/DictionaryDefinitionActivity.h"
 #include "components/CatalogScreens.h"
+#include "HapticFeedback.h"
+#include "components/KaftShade.h"
+#include "components/MaskIcon.h"
+#include "components/StatusMessage.h"
 #include "components/UITheme.h"
+#include "UiFontIds.h"
+#include "fontIds.h"
 #include "util/DictHtmlPages.h"
 #include "util/HtmlToPlainText.h"
 
@@ -36,6 +42,7 @@ void DetailsActivity::onEnter() {
   ActivityResult cancelled;
   cancelled.isCancelled = true;
   setResult(std::move(cancelled));
+  if (kaftLayout()) buildExcerpt();
   resetUi();
   app.on(ACTION_PRIMARY, &DetailsActivity::onPrimaryEvent, this);
   app.on(ACTION_MORE, &DetailsActivity::onMoreEvent, this);
@@ -78,9 +85,29 @@ void DetailsActivity::loop() {
     return;
   }
 
-  const auto route = routeTouch(mappedInput);
-  if (route.routed && app.invalidated()) requestUpdate();
-  if (route) return;
+  if (kaftLayout()) {
+    int x = 0;
+    int y = 0;
+    if (mappedInput.wasScreenTapped(x, y)) {
+      const auto inside = [x, y](const Rect& r) {
+        return r.width > 0 && x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
+      };
+      if (inside(primaryRect)) {
+        haptic_feedback::touchAction();
+        confirm();
+        return;
+      }
+      if (inside(moreRect)) {
+        haptic_feedback::touchAction();
+        openMore();
+        return;
+      }
+    }
+  } else {
+    const auto route = routeTouch(mappedInput);
+    if (route.routed && app.invalidated()) requestUpdate();
+    if (route) return;
+  }
 
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
     cancel();
@@ -215,8 +242,164 @@ void DetailsActivity::buildScreen(UiScreen& screen) {
   fui::publicationPage(screen.frame(), screen.body(), props);
 }
 
+bool DetailsActivity::kaftLayout() const { return UITheme::getInstance().isKaft(); }
+
+// The excerpt is plain text: HTML descriptions are flattened and whitespace runs collapse to one space.
+void DetailsActivity::buildExcerpt() {
+  excerpt = spec.descriptionHtml ? htmlToPlainText(spec.description, DETAILS_HEADING_MARKER) : spec.description;
+  std::string flat;
+  flat.reserve(excerpt.size());
+  bool space = true;
+  for (const char c : excerpt) {
+    const bool blank = c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == DETAILS_HEADING_MARKER;
+    if (blank) {
+      if (!space) flat += ' ';
+    } else {
+      flat += c;
+    }
+    space = blank;
+  }
+  if (!flat.empty() && flat.back() == ' ') flat.pop_back();
+  excerpt = std::move(flat);
+}
+
+// Figma "OPDS book" (342 x 608 design px): the cover 163 x 245, 32 below the header and centred; 16 below
+// it the title (18 SemiBold) and author (14, secondary), 4 further the excerpt (15, two lines, ellipsis),
+// all centred in a 278 wide column. Buttons: Details (gray plate) 10 above the primary (black plate).
+void DetailsActivity::renderKaft() {
+  if (!spec.showCover) {
+    renderKaftFacts();
+    return;
+  }
+  const auto& metrics = UITheme::getInstance().getMetrics();
+  const int pageWidth = renderer.getScreenWidth();
+  const auto D = [this](const int px) { return designToLogical(renderer, px); };
+  GUI.drawHeader(renderer, Rect{0, metrics.topPadding, pageWidth, metrics.headerHeight}, spec.header.c_str());
+
+  const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, false, false);
+  int y = metrics.topPadding + metrics.headerHeight + D(32);
+  const int coverW = D(163);
+  const int coverH = D(245);
+  const Rect cover{safe.x + (safe.width - coverW) / 2, y, coverW, coverH};
+  if (spec.coverPath.empty()) {
+    GUI.drawCoverPlaceholder(renderer, cover);
+  } else if (ImageToFramebufferDecoder* decoder = ImageDecoderFactory::getDecoder(spec.coverPath)) {
+    RenderConfig cfg{cover.x, cover.y, cover.width, cover.height};
+    // Fill the cover box (small catalog thumbnails too): crop the source to the box's shape, then
+    // scale it to the exact size.
+    ImageDimensions dims{};
+    if (decoder->getDimensions(spec.coverPath, dims) && dims.width > 0 && dims.height > 0) {
+      const float ratio = static_cast<float>(dims.width) / dims.height;
+      const float boxRatio = static_cast<float>(cover.width) / cover.height;
+      if (ratio > boxRatio) {
+        cfg.sourceCropX = 1.0f - boxRatio / ratio;
+      } else {
+        cfg.sourceCropY = 1.0f - ratio / boxRatio;
+      }
+      cfg.useExactDimensions = true;
+    }
+    renderer.physicalRect(cfg.x, cfg.y, cfg.maxWidth, cfg.maxHeight);
+    {
+      const GfxRenderer::PhysicalScope physical(renderer);
+      decoder->decodeToFramebuffer(spec.coverPath, renderer, cfg);
+    }
+    renderer.maskRoundedRectOutsideCorners(cover.x, cover.y, cover.width, cover.height, D(8));
+  }
+  y += coverH + D(16);
+
+  const int textW = std::min(D(278), safe.width);
+  const auto centred = [&](const int fontId, const int lineH, const char* text, const EpdFontFamily::Style style,
+                           const bool gray) {
+    const std::string shown = renderer.truncatedText(fontId, text, textW, style);
+    const int w = renderer.getTextWidth(fontId, shown.c_str(), style);
+    const int x = safe.x + (safe.width - w) / 2;
+    const int ty = y + (lineH - renderer.getLineHeight(fontId)) / 2;
+    renderer.drawText(fontId, x, ty, shown.c_str(), true, style);
+#if CROSSPOINT_GRAY_UI
+    if (gray) renderer.tintGray(x, ty, w, renderer.getLineHeight(fontId), KaftShade::SECONDARY);
+#else
+    (void)gray;
+#endif
+    y += lineH;
+  };
+  centred(UI_12_FONT_ID, D(24), spec.title.c_str(), EpdFontFamily::BOLD, false);
+  y += D(4);
+  if (!spec.author.empty()) centred(UI_SMALL_FONT_ID, D(18), spec.author.c_str(), EpdFontFamily::REGULAR, true);
+  y += D(4);
+  if (!excerpt.empty()) {
+    for (const auto& line : renderer.wrappedText(UI_10_FONT_ID, excerpt.c_str(), textW, 2)) {
+      centred(UI_10_FONT_ID, D(20), line.c_str(), EpdFontFamily::REGULAR, false);
+    }
+  }
+
+  drawKaftButtons();
+}
+
+// Details (gray plate) 10 above the primary (black plate) in the bottom band, then the hints and the
+// display update.
+void DetailsActivity::drawKaftButtons() {
+  primaryRect = statusButtonRect(renderer);
+  moreRect = Rect{};
+  if (!spec.description.empty()) {
+    moreRect = Rect{primaryRect.x, primaryRect.y - designToLogical(renderer, 10) - primaryRect.height,
+                    primaryRect.width, primaryRect.height};
+    GUI.drawWideButton(renderer, moreRect, tr(STR_DETAILS), false);
+  }
+  GUI.drawStrongButton(renderer, primaryRect, spec.actionLabel.c_str());
+
+  const char* moreLabel = spec.description.empty() ? "" : tr(STR_DETAILS);
+  const auto labels = mappedInput.mapLabels(tr(STR_BACK), spec.actionLabel.c_str(), "", moreLabel);
+  GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+  renderer.displayBuffer();
+}
+
+// Figma "Plugin details" (509:40128): the item's name in the header, a list row per fact (label 15
+// SemiBold, value 15 Regular), then the description (15, up to four lines) 16 px in, and the buttons.
+void DetailsActivity::renderKaftFacts() {
+  const auto& metrics = UITheme::getInstance().getMetrics();
+  const int pageWidth = renderer.getScreenWidth();
+  const auto D = [this](const int px) { return designToLogical(renderer, px); };
+  GUI.drawHeader(renderer, Rect{0, metrics.topPadding, pageWidth, metrics.headerHeight}, spec.title.c_str());
+
+  const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, false, false);
+  int y = metrics.topPadding + metrics.headerHeight;
+  for (const auto& fact : spec.facts) {
+    BaseTheme::ListRowSpec row;
+    row.title = fact.first.c_str();
+    row.description = fact.second.c_str();
+    row.descriptionLines = 1;
+    const int h = GUI.rowListHeight(renderer, row, safe.width);
+    GUI.drawRowListRow(renderer, Rect{safe.x, y, safe.width, h}, row, false);
+    y += h;
+  }
+
+  // The buttons' band ends the description: Details sits above the primary when there is one.
+  const Rect primary = statusButtonRect(renderer);
+  const int buttonsTop =
+      spec.description.empty() ? primary.y : primary.y - designToLogical(renderer, 10) - primary.height;
+  if (!excerpt.empty()) {
+    const int pad = D(16);
+    const int lineH = D(20);
+    const int room = (buttonsTop - D(16) - (y + pad)) / lineH;
+    const int maxLines = std::min(4, room);
+    if (maxLines > 0) {
+      int ty = y + pad;
+      for (const auto& line : renderer.wrappedText(UI_10_FONT_ID, excerpt.c_str(), safe.width - 2 * pad, maxLines)) {
+        renderer.drawText(UI_10_FONT_ID, safe.x + pad, ty + (lineH - renderer.getLineHeight(UI_10_FONT_ID)) / 2,
+                          line.c_str());
+        ty += lineH;
+      }
+    }
+  }
+  drawKaftButtons();
+}
+
 void DetailsActivity::render(RenderLock&&) {
   renderer.clearScreen();
+  if (kaftLayout()) {
+    renderKaft();
+    return;
+  }
   renderUi();
   // The first paint only discovers the description area; loop() lays the
   // page out and repaints, so skip showing a frame with an empty body.

@@ -126,11 +126,11 @@ void OtaUpdateActivity::render(RenderLock&&) {
     const int y = drawStatusMessage(renderer, area, tr(STR_UPDATING), bytes.c_str(), statusProgressReserve(renderer));
     drawStatusProgress(renderer, area, y, static_cast<int>(updaterProgress * 100));
   } else if (state == NO_UPDATE) {
-    drawStatusMessage(renderer, area, tr(STR_NO_UPDATE), nullptr);
+    drawStatusMessage(renderer, area, tr(STR_NO_UPDATE), nullptr, 0, MessageIcon::Settings);
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   } else if (state == FAILED) {
-    drawStatusMessage(renderer, area, tr(STR_UPDATE_FAILED), failedDetail);
+    drawStatusMessage(renderer, area, tr(STR_UPDATE_FAILED), failedDetail, 0, MessageIcon::Settings);
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   } else if (state == FINISHED) {

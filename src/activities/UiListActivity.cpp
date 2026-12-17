@@ -70,13 +70,14 @@ void UiListActivity::configureSwipeDelete(UiScreen& screen, fui::ListProps& prop
   swipeReveal.index = static_cast<int16_t>(row);
   swipeReveal.action = ACTION_SWIPE_DELETE;
   swipeReveal.icon = fui::bitmapFromIcon(icon_trash_2_24);
-  swipeReveal.width = static_cast<int16_t>(GUI.hasRowList() ? GUI.rowListRevealWidth(renderer)
-                                                            : screen.theme().rowHeight + screen.theme().spaceSm * 2);
+  swipeReveal.width = static_cast<int16_t>(screen.theme().rowHeight + screen.theme().spaceSm * 2);
   props.reveal = &swipeReveal;
 }
 
 bool UiListActivity::handleSwipeDeleteInput() {
-  if (!mappedInput.hasTouch()) return false;
+  // Kaft has no swipe actions: delete lives in the long-press sheet. No row is
+  // ever revealed, so the rest of the swipe-to-delete code stays idle.
+  if (!mappedInput.hasTouch() || UITheme::getInstance().isKaft()) return false;
   const int openRow = revealedIndex.load();
   if (openRow >= 0) {
     if (mappedInput.wasReleased(MappedInputManager::Button::Back) ||

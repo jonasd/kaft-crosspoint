@@ -21,8 +21,11 @@
 #include "activities/ActivityManager.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "components/StatusLine.h"
+#include "components/StatusMessage.h"
 #include "components/UITheme.h"
+#include "components/FocusVisibility.h"
 #include "components/UiAppHelpers.h"  // list icons for the compare rows
+#include "components/themes/kaft/KaftTheme.h"
 #include "fontIds.h"
 #include "network/WifiPowerSaveGuard.h"
 #include "sync/SyncEngine.h"
@@ -398,6 +401,24 @@ void KOReaderSyncActivity::resultScreen(UiScreen& screen, void* user) {
 }
 
 void KOReaderSyncActivity::buildResultScreen(UiScreen& screen) {
+  if (state == SHOWING_RESULT && GUI.hasRowList()) {
+    // Kaft draws the two blocks itself (drawKaftResult); here their buttons take taps.
+    for (int i = 0; i < 2; ++i) {
+      const Rect& r = resultButtons[i];
+      screen.frame().hit(fui::Rect{static_cast<int16_t>(r.x), static_cast<int16_t>(r.y),
+                                   static_cast<int16_t>(r.width), static_cast<int16_t>(r.height)},
+                         ACTION_ROW, static_cast<int16_t>(i), fui::InputTouch);
+    }
+    return;
+  }
+  if (state == NO_REMOTE_PROGRESS && GUI.hasRowList()) {
+    // Kaft draws the message and its button itself (render()); the button takes the tap.
+    const Rect r = statusButtonRect(renderer);
+    screen.frame().hit(fui::Rect{static_cast<int16_t>(r.x), static_cast<int16_t>(r.y), static_cast<int16_t>(r.width),
+                                 static_cast<int16_t>(r.height)},
+                       ACTION_ROW, 0, fui::InputTouch);
+    return;
+  }
   const auto& metrics = UITheme::getInstance().getMetrics();
   // Side padding is 0 here (like the other FreeInkApp screens): the action list
   // supplies its own theme side padding, and the raw comparison text is indented
@@ -538,6 +559,41 @@ void KOReaderSyncActivity::buildResultScreen(UiScreen& screen) {
   }
 }
 
+// Figma "Sync: progress found" (484:30359): the remote and the local position as two blocks, each with its
+// own button. The remote block is titled with the other device's name when it sent one.
+void KOReaderSyncActivity::drawKaftResult() {
+  const int remoteTocIndex = epub->getTocIndexForSpineIndex(remotePosition.spineIndex);
+  const std::string remoteChapter =
+      (remoteTocIndex >= 0) ? epub->getTocItem(remoteTocIndex).title
+                            : (std::string(tr(STR_SECTION_PREFIX)) + std::to_string(remotePosition.spineIndex + 1));
+  const std::string localChapter =
+      localChapterName.empty() ? std::string(tr(STR_SECTION_PREFIX)) + std::to_string(localPosition.spineIndex + 1)
+                               : localChapterName;
+  char remotePage[32];
+  char remoteOverall[32];
+  char localPage[32];
+  char localOverall[32];
+  snprintf(remotePage, sizeof(remotePage), tr(STR_SYNC_PAGE), remotePosition.pageNumber + 1);
+  snprintf(remoteOverall, sizeof(remoteOverall), tr(STR_SYNC_OVERALL), remoteProgress.percentage * 100);
+  snprintf(localPage, sizeof(localPage), tr(STR_SYNC_PAGE_OF_TOTAL), localPosition.pageNumber + 1,
+           localPosition.totalPages);
+  snprintf(localOverall, sizeof(localOverall), tr(STR_SYNC_OVERALL), localProgress.percentage * 100);
+  const char* remoteLines[3] = {remoteChapter.c_str(), remotePage, remoteOverall};
+  const char* localLines[3] = {localChapter.c_str(), localPage, localOverall};
+
+  const Rect content = UITheme::getContentArea(renderer);
+  const Rect header = UITheme::getInstance().getHeaderRect(renderer, true, false);
+  int y = header.y + header.height;
+  const bool cursor = !focusvis::hidden();
+  const char* remoteTitle = remoteProgress.device.empty() ? tr(STR_REMOTE_LABEL) : remoteProgress.device.c_str();
+  y += kaftSyncBlock(renderer, Rect(content.x, y, content.width, renderer.getScreenHeight() - y), UIIcon::Globe,
+                     remoteTitle, remoteLines, 3, tr(STR_APPLY_REMOTE), cursor && selectedOption == 0,
+                     resultButtons[0]);
+  kaftSyncBlock(renderer, Rect(content.x, y, content.width, renderer.getScreenHeight() - y), UIIcon::Device,
+                tr(STR_LOCAL_LABEL), localLines, 3, tr(STR_UPLOAD_LOCAL), cursor && selectedOption == 1,
+                resultButtons[1]);
+}
+
 void KOReaderSyncActivity::render(RenderLock&&) {
   // Syncing and Synced are status lines: draw nothing, so the screen below stays on the panel.
   // Return before clearScreen() for the same reason.
@@ -568,6 +624,7 @@ void KOReaderSyncActivity::render(RenderLock&&) {
   if (state == SHOWING_RESULT) {
     // Comparison rows + option selection render through the FreeInkApp
     // (themed rows, tap-flash); the header above shows "Progress Found".
+    if (GUI.hasRowList()) drawKaftResult();
     renderUi();
 
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_SELECT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
@@ -577,10 +634,23 @@ void KOReaderSyncActivity::render(RenderLock&&) {
   }
 
   if (state == NO_REMOTE_PROGRESS) {
-    // Prompt text + upload button render through the FreeInkApp.
+    // Prompt text + upload button render through the FreeInkApp (Kaft: the message screen, with the
+    // button's tap registered by buildResultScreen).
+    if (GUI.hasRowList()) {
+      drawMessageScreen(renderer, MessageIcon::CrossPoint, tr(STR_NO_REMOTE_MSG), tr(STR_UPLOAD_PROMPT),
+                        tr(STR_UPLOAD_LOCAL), true);
+    }
     renderUi();
 
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_UPLOAD), "", "");
+    GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+    renderer.displayBuffer();
+    return;
+  }
+
+  if (state == SYNC_FAILED && GUI.hasRowList()) {
+    drawMessageScreen(renderer, MessageIcon::Sync, tr(STR_SYNC_FAILED_MSG), statusMessage.c_str(), nullptr, true);
+    const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
     renderer.displayBuffer();
     return;

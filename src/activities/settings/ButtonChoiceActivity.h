@@ -20,12 +20,19 @@ class ButtonChoiceActivity final : public UiListActivity {
   void setValues(std::vector<std::string> rowValues) { values = std::move(rowValues); }
   // Optional trailing mark per row (e.g. the built-in font's Kaft mark).
   void setTrailingIcons(std::vector<UIIcon> rowIcons) { trailingIcons = std::move(rowIcons); }
+  // Optional: rows from `index` on cannot be chosen. They sit under `heading`, muted, with no radio.
+  void setUnavailableFrom(const int index, const StrId heading) {
+    unavailableFrom = index;
+    unavailableHeading = heading;
+  }
 
  private:
   const StrId title;
   const std::vector<std::string> labels;
   std::vector<std::string> values;
   std::vector<UIIcon> trailingIcons;
+  int unavailableFrom = -1;  // -1: every row can be chosen
+  StrId unavailableHeading = StrId::STR_NONE_OPT;
   const int current;
   const std::function<void(int)> onSelect;
   std::vector<freeink::ui::ListItem> items_;
@@ -33,6 +40,8 @@ class ButtonChoiceActivity final : public UiListActivity {
   int listCount() const override { return static_cast<int>(labels.size()); }
   UIIcon rowIcon(int index) const override;
   UIIcon rowTrailingIcon(int index) const override;
+  bool rowMuted(int index) const override { return unavailable(index); }
+  bool unavailable(int index) const { return unavailableFrom >= 0 && index >= unavailableFrom; }
   bool rowValueMedium(int) const override { return true; }
   const char* headerTitle() const override { return I18N.get(title); }
   void buildScreen(UiScreen& screen) override;

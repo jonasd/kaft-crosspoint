@@ -175,7 +175,7 @@ void ButtonOptionsActivity::buildScreen(UiScreen& screen) {
   props.inputMask = fui::InputTouch;  // physical buttons stay in loop()
   props.valueInset = 8;
   props.subtitleText = screen.theme().smallText;
-  props.subtitleText.maxLines = 2;
+  props.subtitleText.maxLines = rowSubtitleLines();
   syncListViewport(screen, props);
   drawRows(screen, props, themed);
 }

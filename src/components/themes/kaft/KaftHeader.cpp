@@ -16,6 +16,7 @@
 #include "components/HeaderBackTapTarget.h"
 #include "components/MaskIcon.h"
 #include "components/UITheme.h"
+#include "components/icons/controlCenterIcons.h"
 #include "components/icons/kaftIcons.h"
 #include "fontIds.h"
 
@@ -224,7 +225,7 @@ void KaftTheme::drawSegmentedHeader(const GfxRenderer& r, Rect rect, const Segme
     hit = Rect(x, band.top, box, band.height);
     drawMaskArt(r, art, KAFT_ICON_SRC, x + (box - icon) / 2, band.top + (band.height - icon) / 2, icon, true);
   };
-  if (spec.online) action(icon_k_online, layout.online);
+  if (spec.online) action(icon_k_cloud, layout.online);
   if (spec.search) action(icon_k_search, layout.search);
   if (spec.refresh) action(icon_k_refresh, layout.refresh);
   // 8 px between a long title (search query) and the icons.
@@ -254,6 +255,18 @@ bool KaftTheme::drawSearchHeader(const GfxRenderer& r, Rect rect, const char* ti
     reserve = box + D(r, 8);  // 8 px between a long title and the icon
   }
   drawTitleRow(r, band, title ? title : "", nullptr, true, reserve);
+  return true;
+}
+
+// OPDS servers: the Header title row with back, plus a 40 px box with the 24 px plus at the right.
+bool KaftTheme::drawAddHeader(const GfxRenderer& r, Rect rect, const char* title, Rect& addHit) const {
+  const Band band = drawBand(*this, r, rect, 0, true, 8);
+  const int box = D(r, CONTENT);
+  const int icon = D(r, 24);
+  const int x = band.x1 - box;
+  addHit = Rect(x, band.top, box, band.height);
+  drawMaskArt(r, icon_cc_plus, CC_ICON_SRC, x + (box - icon) / 2, band.top + (band.height - icon) / 2, icon, true);
+  drawTitleRow(r, band, title ? title : "", nullptr, true, box + D(r, 8));
   return true;
 }
 

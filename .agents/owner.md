@@ -55,7 +55,8 @@ them where they conflict.
   owner's OK, rebasing first when needed.
 - **No scrolling in sheets.** A menu that fills only part of the screen (most
   reader settings) turns pages: at most 60% of the screen height in portrait
-  and 80% in landscape, with the bottom pager. Lists that fill the screen top
+  and 80% in landscape, with a pager (bottom row in portrait, title row in
+  landscape). Lists that fill the screen top
   to bottom (the chapter picker, the Unread tab) scroll.
 - **Archive when done.** Archive a side session as soon as its work is
   committed or merged and nothing is left for it.

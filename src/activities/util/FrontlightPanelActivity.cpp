@@ -20,6 +20,7 @@
 #include "components/icons/customListIcons.h"
 #include "components/icons/listIcons.h"
 #include "components/icons/readerToolbarIcons.h"
+#include "util/AutoWarmth.h"
 #include "util/SlideSwitch.h"
 
 namespace fui = freeink::ui;
@@ -236,6 +237,7 @@ void FrontlightPanelActivity::adjustBrightness(const int delta) {
 }
 
 void FrontlightPanelActivity::adjustWarmth(const int delta) {
+  if (GUI.hasControlCenter() && warmthFollowsSchedule()) return;
   int next = static_cast<int>(warmth) + delta;
   if (next < 0) next = 0;
   if (next > 100) next = 100;
@@ -247,6 +249,7 @@ void FrontlightPanelActivity::adjustWarmth(const int delta) {
 }
 
 void FrontlightPanelActivity::toggleWarmth() {
+  if (warmthFollowsSchedule()) return;
   if (warmth > 0) {
     warmRestore = warmth;
     warmth = 0;
@@ -386,6 +389,9 @@ void FrontlightPanelActivity::addSliderRow(UiScreen& screen, const char* label, 
   screen.spacer(screen.theme().spaceMd);
 }
 
+// Auto warmth is on and able to run (warm light, clock set): the schedule owns the warmth.
+bool FrontlightPanelActivity::warmthFollowsSchedule() const { return autowarmth::target() >= 0; }
+
 BaseTheme::ControlCenterSpec FrontlightPanelActivity::controlCenterSpec() const {
   BaseTheme::ControlCenterSpec spec;
   spec.brightness = Frontlight.present();
@@ -418,8 +424,13 @@ void FrontlightPanelActivity::buildThemedPanel(UiScreen& screen) {
   state.percent[1] = warmth;
   state.toggleOn[0] = lightOn;
   state.toggleOn[1] = warmth > 0;
+  state.autoWarmth = warmthFollowsSchedule();
+  // The schedule moves the live warmth; show that, not the value from when the panel opened.
+  if (state.autoWarmth) state.percent[1] = Frontlight.warmth();
   for (int i = 0; i < 2; ++i) {
     if (ccLayout.track[i].width <= 0) continue;
+    // The warmth row is drawn disabled while auto warmth runs: no hit rects, so it takes no input.
+    if (i == 1 && state.autoWarmth) continue;
     frame.hit(fr(ccLayout.track[i]), static_cast<fui::ActionId>(sliders[i]), 0, kTouch | fui::InputDrag);
     frame.hit(fr(ccLayout.minus[i]), static_cast<fui::ActionId>(steps[i]), -BRIGHTNESS_STEP, kTouch);
     frame.hit(fr(ccLayout.plus[i]), static_cast<fui::ActionId>(steps[i]), BRIGHTNESS_STEP, kTouch);

@@ -65,11 +65,12 @@ Compared with CrossPoint, these are the biggest differences:
   the whole book.
 - You choose where to tap to turn pages or open the menu, from four layouts.
 - Allo is the built-in typeface, and you can make text heavier.
+- Reads EPUB and text books. XTC books are not supported.
 - Auto warmth: the light gets warmer in the evening on a schedule you set
   (Settings > Display > Auto warmth). Changing the warmth by hand pauses the
   schedule until its next step. It needs the clock to have been set over Wi-Fi.
 - New start, sleep and crash screens.
-- Made for the Metalio E-Ink 4 Plus, with early support for the Xteink X4 Pro.
+- Made for the Metalio E-Ink 4 Plus, with support for the Xteink X4 Pro.
 - Its own version numbers, releases and updates.
 
 ## Made with AI
@@ -98,7 +99,7 @@ Kaft yet.
 | Device | Status |
 | --- | --- |
 | Metalio E-Ink 4 Plus | Supported. This is the device Kaft is designed and tested on. |
-| Xteink X4 Pro | Experimental. Kaft runs on it, but it is slow: screens take much longer to change than on the 4 Plus. Its screen shows 4 gray levels instead of 16. |
+| Xteink X4 Pro | Tested, and works okay. Some screens can be slow to change, but reading isn't. Its screen shows 4 gray levels instead of 16. |
 
 Kaft needs a touch screen and extra memory (PSRAM) for `.ttf` fonts. The other
 devices CrossPoint runs on are not supported and get no Kaft builds. For
@@ -141,8 +142,8 @@ release.
 Kaft has its own version number, separate from CrossPoint's. The device shows
 it when it starts, at the bottom of Settings and under Settings > System > About.
 
-- `0.1.0` is a release, downloaded from this page.
-- `0.1.0-dev.1735-65ef328` is a build made from source: the version it is
+- `1.0.0` is a release, downloaded from this page.
+- `1.0.1-dev.1735-65ef328` is a build made from source: the version it is
   working toward, a build number that goes up with every change, and the exact
   commit. A `+` at the end means it had unsaved changes.
 

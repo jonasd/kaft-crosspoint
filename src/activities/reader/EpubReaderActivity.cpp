@@ -724,6 +724,8 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
   auto activity = makeUniqueNoThrow<ClipSelectionActivity>(renderer, mappedInput, std::move(pages), marginLeft,
                                                            marginTop, initialX, initialY, mode);
   if (activity && restoreSelection.valid) activity->setInitialSelection(restoreSelection);
+  // Themed selection: the page's status bar shows when the toolbar moves to the top.
+  if (activity && UITheme::getInstance().isKaft()) activity->setStatusBar([this] { renderStatusBar(); });
   if (!activity) {
     LOG_ERR("CLIP", "Failed to allocate clipping selection activity");
     requestUpdate();
@@ -840,6 +842,7 @@ void EpubReaderActivity::openFootnoteSelect(const bool reopenMenuOnCancel) {
     LOG_ERR("ERA", "OOM: EpubReaderFootnoteSelectActivity");
     return;
   }
+  if (UITheme::getInstance().isKaft()) selector->setStatusBar([this] { renderStatusBar(); });
   startActivityForResult(std::move(selector), [this, reopenMenuOnCancel](const ActivityResult& result) {
     if (result.isCancelled) {
       if (reopenMenuOnCancel) {
@@ -1857,7 +1860,9 @@ void EpubReaderActivity::renderBook() {
     clearBuildMessage();
     dropBuildPageSnapshot();
     if (UITheme::getInstance().isKaft()) {
-      drawStatusMessage(renderer, statusMessageArea(renderer, false), message ? message : tr(STR_INDEX_FAILED), nullptr);
+      // Figma 484:32202: no header; "Failed to index" with "Invalid book" under it (a custom message is the title).
+      drawMessageScreen(renderer, MessageIcon::Error, message ? message : tr(STR_FAILED_TO_INDEX),
+                        message ? nullptr : tr(STR_INVALID_BOOK));
       renderer.displayBuffer();
     } else {
       GUI.drawPopup(renderer, message ? message : tr(STR_INDEX_FAILED));
@@ -3019,7 +3024,6 @@ enum MenuId : int {
   ID_PERCENT_CONFIRM,
   ID_BOOKMARKS,
   ID_CLIPPINGS,
-  ID_FOOTNOTES,
   ID_SYNC,
   ID_FONT,
   ID_SIZE,
@@ -3192,14 +3196,16 @@ bool syncAvailable() {
 
 // Kaft rule: a sheet whose changes you need to see on the page shows the live,
 // undimmed book (no header); every other sheet gets the header band and the dim.
-// So the pickers that change how the page looks are live, and so is the Font sheet
-// (its toggles change the page); Spacing & layout and Advanced are not.
+// So the pickers that change how the page looks are live, and so are the Font,
+// Spacing & layout and Advanced sheets (their toggles change the page).
 bool EpubReaderActivity::isTextSheet(const Overlay o) {
   switch (o) {
     case Overlay::Typography:
     case Overlay::Font:
     case Overlay::FontSize:
     case Overlay::FontWeight:
+    case Overlay::Spacing:
+    case Overlay::Advanced:
     case Overlay::Orientation:
     case Overlay::LineHeight:
     case Overlay::WordSpacing:
@@ -3779,8 +3785,6 @@ void EpubReaderActivity::buildMenuSheet(ReaderToolbarUi::Sheet& sheet, const int
         row(Kind::Row, ID_BOOKMARKS, StrId::STR_BOOKMARKS, std::to_string(cachedBookmarks.size()));
       if (CLIPPINGS.hasClippings())
         row(Kind::Row, ID_CLIPPINGS, StrId::STR_CLIPPINGS, std::to_string(CLIPPINGS.clippingCount()));
-      if (!currentPageFootnotes.empty())
-        row(Kind::Row, ID_FOOTNOTES, StrId::STR_FOOTNOTES, std::to_string(currentPageFootnotes.size()));
       if (syncAvailable()) {
         auto& b = sheet.add(Kind::Button, ID_SYNC);
         b.label = I18N.get(syncStartedFromMenu ? StrId::STR_SYNCING_PROGRESS : StrId::STR_SYNC_PROGRESS);
@@ -3818,7 +3822,10 @@ void EpubReaderActivity::buildMenuSheet(ReaderToolbarUi::Sheet& sheet, const int
             setRow(it, Kind::Row, ID_FONT, StrId::STR_READER_FONT_FAMILY, fontFamilyLabel());
             break;
           case ID_SIZE:
-            setRow(it, Kind::Row, ID_SIZE, StrId::STR_READER_MENU_FONT_SIZE, std::to_string(SETTINGS.fontPointSize));
+            // The same label as the size sheet (real points on Kaft).
+            setRow(it, Kind::Row, ID_SIZE, StrId::STR_READER_MENU_FONT_SIZE,
+                   std::to_string(readerSizeLabel(SETTINGS.fontPointSize)) +
+                       (readerSizesInRealPoints() ? "pt" : ""));
             break;
 #if CROSSPOINT_VECTOR_FONTS
           case ID_WEIGHT:
@@ -4562,9 +4569,6 @@ void EpubReaderActivity::activateMenuId(const int id) {
       return;
     case ID_CLIPPINGS:
       runMenuLeaf(MA::VIEW_CLIPPINGS);
-      return;
-    case ID_FOOTNOTES:
-      runMenuLeaf(MA::FOOTNOTES);
       return;
     case ID_SYNC:
       // The button says "Syncing progress…" while the sync runs over the open menu.

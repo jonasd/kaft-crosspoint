@@ -1,5 +1,7 @@
 #pragma once
 
+#include <BoardConfig.h>
+
 #include "components/KaftShade.h"
 #include "components/themes/BaseTheme.h"
 
@@ -20,7 +22,8 @@ constexpr ThemeMetrics values = {.batteryWidth = 16,
                                  // 16 design px bottom padding (21), less topPadding.
                                  .batteryBarHeight = 36,
                                  // Figma Header: status bar 42 + header 49 design px (title row 40, 8 below, divider 1), less topPadding.
-                                 .headerHeight = 111,
+                                 // Plus the bezel offset that lowers the status row (X4 Pro), so the title keeps its gap.
+                                 .headerHeight = 111 + BoardConfig::DEFAULT_DEVICE.headerOffsetY,
                                  .verticalSpacing = 16,
                                  .previewPadding = 12,
                                  .previewHeightPercent = 30,
@@ -101,6 +104,9 @@ void kaftGrayFill(const GfxRenderer& r, int x, int y, int w, int h, int level);
 const uint8_t* kaftCoverToneLut();
 // A book cover in `box`: the thumb at `coverPath` for Art, else a placeholder (KaftList.cpp).
 void kaftBookCover(const GfxRenderer& r, const Rect& box, BaseTheme::ListRowSpec::Cover cover, const char* coverPath);
+// Sync result block: icon, title, description lines and a secondary button. Returns its height.
+int kaftSyncBlock(const GfxRenderer& r, const Rect& area, UIIcon icon, const char* title, const char* const* lines,
+                  int lineCount, const char* buttonLabel, bool focused, Rect& button);
 
 class KaftTheme : public BaseTheme {
  public:
@@ -147,6 +153,7 @@ class KaftTheme : public BaseTheme {
                            SegmentedHeaderLayout& layout) const override;
   bool drawSearchHeader(const GfxRenderer& renderer, Rect rect, const char* title, bool search,
                         Rect& searchHit) const override;
+  bool drawAddHeader(const GfxRenderer& renderer, Rect rect, const char* title, Rect& addHit) const override;
   // Library home (KaftHeader.cpp, KaftLibrary.cpp): title row, bottom band, Reading shelf.
   bool hasLibraryHeader() const override { return true; }
   void drawLibraryHeader(const GfxRenderer& renderer, Rect rect, const char* title, bool divider,
@@ -159,12 +166,11 @@ class KaftTheme : public BaseTheme {
   void releaseReadingShelf() const override;
   void drawReadingShelf(GfxRenderer& renderer, Rect area, const ReadingShelfSpec& spec,
                         ReadingShelfLayout& layout) const override;
-  void drawEmptyState(GfxRenderer& renderer, Rect area, EmptyIcon icon, const char* title,
-                      const char* body) const override;
+  int drawEmptyState(GfxRenderer& renderer, Rect area, EmptyIcon icon, const char* title, const char* body,
+                     const char* lead = nullptr, int reserveBelow = 0) const override;
   bool hasRowList() const override { return true; }
   int rowListMinHeight(const GfxRenderer& renderer) const override;
   int rowListHeight(const GfxRenderer& renderer, const ListRowSpec& spec, int width) const override;
-  int rowListRevealWidth(const GfxRenderer& renderer) const override;
   int rowListHeadingHeight(const GfxRenderer& renderer) const override;
   int listCoverThumbHeight(const GfxRenderer& renderer) const override;
   // Figma "Library - grid" (KaftLibrary.cpp).
@@ -174,12 +180,13 @@ class KaftTheme : public BaseTheme {
   int bookGridThumbHeight(const GfxRenderer& renderer, const Rect& area) const override;
   void drawBookGridCell(const GfxRenderer& renderer, const Rect& cell, const ListRowSpec& spec,
                         bool highlight) const override;
-  void drawRowListRow(const GfxRenderer& renderer, const Rect& row, const ListRowSpec& spec, bool highlight,
-                      int revealWidth) const override;
+  void drawRowListRow(const GfxRenderer& renderer, const Rect& row, const ListRowSpec& spec,
+                      bool highlight) const override;
   void drawRowPager(const GfxRenderer& renderer, const Rect& rect, const char* text, bool prevEnabled,
                     bool nextEnabled) const override;
   void drawButtonDevice(const GfxRenderer& renderer, const Rect& area) const override;
   void drawWideButton(const GfxRenderer& renderer, const Rect& rect, const char* label, bool pressed) const override;
+  void drawStrongButton(const GfxRenderer& renderer, const Rect& rect, const char* label) const override;
   // Figma "Frontlight panel" (KaftControlCenter.cpp).
   bool hasControlCenter() const override { return true; }
   void layoutControlCenter(const GfxRenderer& renderer, const ControlCenterSpec& spec,
@@ -194,7 +201,21 @@ class KaftTheme : public BaseTheme {
                         bool veil) const override;
   // Figma "Keyboard" (KaftKeyboard.cpp).
   bool hasKeyboard() const override { return true; }
+  // The field box, its clear button and the hint above the keys (KaftKeyboard.cpp).
+  void drawTextField(const GfxRenderer& renderer, Rect rect, int textWidth, bool cursorMode = false,
+                     int contentStartX = 0, int contentWidth = 0) const override;
+  void drawTextFieldClear(const GfxRenderer& renderer, Rect button) const override;
+  void drawKeyboardHint(const GfxRenderer& renderer, Rect band, const char* text) const override;
   int keyboardPanelHeight(const GfxRenderer& renderer, int rows) const override;
   void drawKeyboard(const GfxRenderer& renderer, const freeink::ui::Rect& panel, const KeyboardDrawSpec& spec,
                     freeink::ui::InteractionSink& interactions) const override;
+  // Figma "Reader: hold a word" (KaftReaderMenu.cpp): toolbar tiles, teardrop handles, 30% overlay highlight.
+  bool hasSelectionToolbar() const override { return true; }
+  int selectionToolbarHeight(const GfxRenderer& renderer) const override;
+  Rect selectionToolbarTile(const GfxRenderer& renderer, bool atTop, int index, int count) const override;
+  void drawSelectionToolbar(const GfxRenderer& renderer, bool atTop, const SelectionTool* tools,
+                            int count) const override;
+  void drawSelectionTeardrop(const GfxRenderer& renderer, Rect rect, bool above, bool leftOfWord) const override;
+  int selectionHandleSize(const GfxRenderer& renderer) const override;
+  void drawSelectionFill(const GfxRenderer& renderer, Rect rect) const override;
 };

@@ -28,6 +28,8 @@ class EpubReaderClippingListActivity final : public UiListActivity {
   bool handleCustomInput() override;
   bool handleButtons() override;
   const char* headerTitle() const override;
+  UIIcon rowIcon(int) const override { return UIIcon::ClippingRow; }
+  uint8_t rowSubtitleLines() const override { return 1; }
 
   static constexpr int ROW_WINDOW = 8;
   std::array<std::array<char, clippingPreview::BUFFER_BYTES>, ROW_WINDOW> previews{};

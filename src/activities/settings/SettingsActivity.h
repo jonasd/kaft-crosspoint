@@ -208,7 +208,7 @@ class SettingsActivity final : public UiListActivity {
   const SettingsGroup group;
   std::vector<SettingInfo> settings;
 
-  // Only for the UI font error message.
+  // The clear cache confirmation and the UI font error message.
   OptionPopup optionPopup;
   bool redrawFontPopupBackground = false;
 
@@ -230,12 +230,16 @@ class SettingsActivity final : public UiListActivity {
   void rebuildSettings();
   void rebuildRowItems();
   void activateSetting(int index);
-  void openChoice(StrId title, std::vector<StrId> labels, int current, std::function<void(int)> apply);
+  // `defaultIndex` marks that row with "Default" (-1 = none).
+  void openChoice(StrId title, std::vector<StrId> labels, int current, std::function<void(int)> apply,
+                  int defaultIndex = -1);
   void openGroup(SettingsGroup target);
   void applyUiFont(int choice);
   void applyUiFontScale(int choice);
   void openValueChoice(const SettingInfo& setting);
   void openSleepTimeoutPicker();
+  void confirmClearCache();
+  void clearReadingCache();
   void syncQuickResumeTimeoutForSleepScreen(bool sleepScreenChanged, bool quickResumeTimeoutChanged);
   bool hasFooterButton() const;
   std::string settingValueText(const SettingInfo& setting) const;

@@ -16,7 +16,7 @@ constexpr int MESSAGE_GAP = 8;  // design px between title and body
 constexpr int SIDE_PAD = 16;
 // Logical px below the bar where BaseTheme::drawProgressBar draws its percent label.
 constexpr int BAR_LABEL_OFFSET = 15;
-constexpr int BAND = 72;
+constexpr int BAND = 56;  // button 40 + 16 below it
 constexpr int BODY_LINES = 4;
 constexpr int TITLE_LINES = 2;
 
@@ -28,12 +28,11 @@ int lineCount(const GfxRenderer& renderer, int fontId, const char* text, int wid
 }
 }  // namespace
 
-Rect statusMessageArea(const GfxRenderer& renderer, const bool withButton) {
+Rect statusMessageArea(const GfxRenderer& renderer, const bool withButton, const bool withHeader) {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, false, false);
-  const int top = metrics.topPadding + metrics.headerHeight;
-  const int bottom = withButton ? statusButtonRect(renderer).y - designToLogical(renderer, SIDE_PAD)
-                                : safe.y + safe.height;
+  const int top = withHeader ? metrics.topPadding + metrics.headerHeight : safe.y;
+  const int bottom = withButton ? statusButtonRect(renderer).y : safe.y + safe.height;
   return Rect{safe.x, top, safe.width, bottom - top};
 }
 
@@ -41,11 +40,24 @@ Rect statusButtonRect(const GfxRenderer& renderer) {
   const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, false, false);
   const int band = designToLogical(renderer, BAND);
   const int pad = designToLogical(renderer, SIDE_PAD);
-  return Rect{safe.x + pad, safe.y + safe.height - band + pad, safe.width - 2 * pad, band - 2 * pad};
+  return Rect{safe.x + pad, safe.y + safe.height - band, safe.width - 2 * pad, band - pad};
+}
+
+void drawStatusButton(GfxRenderer& renderer, const char* label) {
+  GUI.drawStrongButton(renderer, statusButtonRect(renderer), label);
+}
+
+void drawMessageScreen(GfxRenderer& renderer, const MessageIcon icon, const char* title, const char* body,
+                       const char* buttonLabel, const bool withHeader) {
+  drawStatusMessage(renderer, statusMessageArea(renderer, buttonLabel != nullptr, withHeader), title, body, 0, icon);
+  if (buttonLabel) drawStatusButton(renderer, buttonLabel);
 }
 
 int drawStatusMessage(GfxRenderer& renderer, const Rect& area, const char* title, const char* body,
-                      const int reserveBelow) {
+                      const int reserveBelow, const MessageIcon icon) {
+  if (icon != MessageIcon::None && UITheme::getInstance().isKaft()) {
+    return GUI.drawEmptyState(renderer, area, icon, title ? title : "", body, nullptr, reserveBelow);
+  }
   const int pad = designToLogical(renderer, SIDE_PAD);
   const int gap = designToLogical(renderer, MESSAGE_GAP);
   const int width = area.width - 2 * pad;

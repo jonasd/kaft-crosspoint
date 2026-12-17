@@ -34,8 +34,13 @@ class CatalogActivity : public UiListActivity {
 
   State state = State::LOADING;
   std::string errorMessage, statusMessage;
+  // Icon of the Kaft error screen (Figma "Errors"), set by fail() from errorIconFor().
+  BaseTheme::EmptyIcon errorIcon = BaseTheme::EmptyIcon::Cloud;
+  virtual BaseTheme::EmptyIcon errorIconFor(StrId message) const;
   size_t downloadProgress = 0, downloadTotal = 0;
   bool cancelDownload = false;
+  // Set when Back returns to the Settings list, so the Wi-Fi exit restart lands there instead of Home.
+  bool exitToSettings = false;
   // Error status the server sent to the last downloadFile() GET; 0 when it
   // sent none (success, no answer, or a local failure). Read it right after the call.
   int lastDownloadStatus = 0;
@@ -78,8 +83,14 @@ class CatalogActivity : public UiListActivity {
                                              const char* postContentType = nullptr);
   void screenHeader(UiScreen& screen, const char* title);
   bool buildStatusScreen(UiScreen& screen, bool boldError = true, bool showDownloadTotal = false);
+  // Clears the Kaft status line before a child screen (e.g. a book page) covers this one.
+  void dropStatusLine();
 
  private:
+  bool kaftLoading() const;
+  // Sets or clears the Kaft status line for the current state; called as each screen is built.
+  void syncStatusLine();
+  bool ownsStatusLine = false;
   static void onSearchEvent(const freeink::ui::ActionEvent&, void* user);
   static void onCancelEvent(const freeink::ui::ActionEvent&, void* user);
   void onDownloadProgress(size_t downloaded, size_t total);

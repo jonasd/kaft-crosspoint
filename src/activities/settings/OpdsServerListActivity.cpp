@@ -47,11 +47,26 @@ StrId opdsFormatLabel(uint8_t format) {
 }
 }  // namespace
 
+// Kaft adds a server with the "+" in the header; other themes keep an "Add server" row.
+bool OpdsServerListActivity::hasAddRow() { return !UITheme::getInstance().isKaft(); }
+
 int OpdsServerListActivity::getItemCount() const {
   int count = static_cast<int>(OPDS_STORE.getCount());
   // Picker mode appends "Add Server"; Settings also adds folder and format.
-  count += pickerMode ? 1 : 3;
+  if (hasAddRow()) ++count;
+  if (!pickerMode) count += 2;
   return count;
+}
+
+int OpdsServerListActivity::folderIndex() const {
+  return static_cast<int>(OPDS_STORE.getCount()) + (hasAddRow() ? 1 : 0);
+}
+
+UIIcon OpdsServerListActivity::rowIcon(const int index) const {
+  if (!UITheme::getInstance().isKaft()) return UIIcon::None;
+  if (index < static_cast<int>(OPDS_STORE.getCount())) return UIIcon::Cloud;
+  if (pickerMode) return UIIcon::None;
+  return index == folderIndex() ? UIIcon::Folder : UIIcon::FileOther;
 }
 
 OpdsServerListActivity::OpdsServerListActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
@@ -60,6 +75,7 @@ OpdsServerListActivity::OpdsServerListActivity(GfxRenderer& renderer, MappedInpu
 
 void OpdsServerListActivity::onEnter() {
   UiListActivity::onEnter();
+  app.on(ACTION_ADD, &OpdsServerListActivity::onAddEvent, this);
 
   // Reload from disk in case servers were added/removed by a subactivity or the web UI
   OPDS_STORE.loadFromFile();
@@ -87,21 +103,25 @@ void OpdsServerListActivity::rebuildRowItems() {
     item.actionValue = static_cast<int16_t>(i);
     rowItems_.push_back(item);
   }
-  fui::ListItem addServer;
-  addServer.label = tr(STR_ADD_SERVER);
-  addServer.actionValue = static_cast<int16_t>(serverCount);
-  rowItems_.push_back(addServer);
+  if (hasAddRow()) {
+    fui::ListItem addServer;
+    addServer.label = tr(STR_ADD_SERVER);
+    addServer.actionValue = static_cast<int16_t>(serverCount);
+    rowItems_.push_back(addServer);
+  }
 
   if (!pickerMode) {
     fui::ListItem folder;
     folder.label = tr(STR_OPDS_DOWNLOAD_FOLDER);
-    folder.actionValue = static_cast<int16_t>(serverCount + 1);
-    rowItems_.push_back(folder);  // subtitle refreshed per render below
+    folder.actionValue = static_cast<int16_t>(folderIndex());
+    // Figma: the two settings sit under a "Settings" heading.
+    if (UITheme::getInstance().isKaft()) folder.sectionHeading = tr(STR_SETTINGS_TITLE);
+    rowItems_.push_back(folder);  // value refreshed per render below
 
     fui::ListItem format;
     format.label = tr(STR_OPDS_FILENAME_FORMAT);
-    format.actionValue = static_cast<int16_t>(serverCount + 2);
-    rowItems_.push_back(format);  // subtitle refreshed per render below
+    format.actionValue = static_cast<int16_t>(folderIndex() + 1);
+    rowItems_.push_back(format);  // value refreshed per render below
   }
 }
 
@@ -127,7 +147,31 @@ void OpdsServerListActivity::onBackButton() {
   }
 }
 
-const char* OpdsServerListActivity::headerTitle() const { return tr(STR_OPDS_SERVERS); }
+// Kaft draws its own header with the "+" from buildScreen().
+const char* OpdsServerListActivity::headerTitle() const {
+  return UITheme::getInstance().isKaft() ? nullptr : tr(STR_OPDS_SERVERS);
+}
+
+void OpdsServerListActivity::onAddEvent(const fui::ActionEvent&, void* user) {
+  auto* self = static_cast<OpdsServerListActivity*>(user);
+  self->app.clearTapFlash();
+  self->addServer();
+}
+
+// Opens the editor for a new server; the list reloads when it closes.
+void OpdsServerListActivity::addServer() {
+  auto editor = makeUniqueNoThrow<OpdsSettingsActivity>(renderer, mappedInput, -1);
+  if (!editor) {
+    LOG_ERR("OPS", "OOM: OPDS settings activity");
+    return;
+  }
+  startActivityForResult(std::move(editor), [this](const ActivityResult&) {
+    OPDS_STORE.loadFromFile();
+    nav.selected = 0;
+    rebuildRowItems();
+    requestUpdate();
+  });
+}
 
 void OpdsServerListActivity::activateIndex(const int index) {
   nav.selected = index;
@@ -149,21 +193,13 @@ void OpdsServerListActivity::handleSelection(const int selected) {
         activityManager.replaceActivity(std::make_unique<OpdsBookBrowserActivity>(renderer, mappedInput, *server));
       }
     } else {
-      auto editor = makeUniqueNoThrow<OpdsSettingsActivity>(renderer, mappedInput, -1);
-      if (!editor) {
-        LOG_ERR("OPS", "OOM: OPDS settings activity");
-        return;
-      }
-      startActivityForResult(std::move(editor), [this](const ActivityResult&) {
-        OPDS_STORE.loadFromFile();
-        rebuildRowItems();
-      });
+      addServer();
     }
     return;
   }
 
   // Index layout: [servers 0..serverCount-1], [Add Server], [Download folder], [Filename format].
-  if (selected == serverCount + 1) {
+  if (selected == folderIndex()) {
     auto folderHandler = [this](const ActivityResult& result) {
       if (!result.isCancelled) {
         const auto& kb = std::get<KeyboardResult>(result.data);
@@ -182,7 +218,7 @@ void OpdsServerListActivity::handleSelection(const int selected) {
   }
 
   // "Filename format": a radio list.
-  if (selected == serverCount + 2) {
+  if (selected == folderIndex() + 1) {
     openChoice(StrId::STR_OPDS_FILENAME_FORMAT,
                {StrId::STR_FMT_AUTHOR_TITLE, StrId::STR_FMT_TITLE_AUTHOR, StrId::STR_FMT_TITLE},
                SETTINGS.opdsFilenameFormat,
@@ -209,6 +245,16 @@ void OpdsServerListActivity::buildScreen(UiScreen& screen) {
   const auto& metrics = UITheme::getInstance().getMetrics();
   fui::ListProps props;
   const bool themed = prepareThemedRows(props);
+  if (UITheme::getInstance().isKaft()) {
+    Rect addHit;
+    if (GUI.drawAddHeader(renderer, Rect{0, metrics.topPadding, renderer.getScreenWidth(), metrics.headerHeight},
+                          tr(STR_OPDS_SERVERS), addHit) &&
+        addHit.width > 0) {
+      screen.frame().hit(fui::Rect{fui::clampI16(addHit.x), fui::clampI16(addHit.y), fui::clampI16(addHit.width),
+                                   fui::clampI16(addHit.height)},
+                         ACTION_ADD, 0, fui::InputTouch);
+    }
+  }
   if (themed) {
     setThemedListMargins(renderer, screen);
   } else {
@@ -234,10 +280,17 @@ void OpdsServerListActivity::buildScreen(UiScreen& screen) {
   // folder/format rows' live subtitle needs refreshing here (pointer
   // reassignment onto already-owned strings — no allocation).
   if (!pickerMode) {
-    const auto serverCount = static_cast<int>(OPDS_STORE.getServers().size());
-    rowItems_[serverCount + 1].subtitle =
-        SETTINGS.opdsDownloadFolder[0] ? SETTINGS.opdsDownloadFolder : tr(STR_OPDS_SD_ROOT);
-    rowItems_[serverCount + 2].subtitle = I18N.get(opdsFormatLabel(SETTINGS.opdsFilenameFormat));
+    const int folderRow = folderIndex();
+    const char* folderText = SETTINGS.opdsDownloadFolder[0] ? SETTINGS.opdsDownloadFolder : tr(STR_OPDS_SD_ROOT);
+    const char* formatText = I18N.get(opdsFormatLabel(SETTINGS.opdsFilenameFormat));
+    if (UITheme::getInstance().isKaft()) {
+      // Figma: the current choice sits at the right edge of the row.
+      rowItems_[folderRow].value = folderText;
+      rowItems_[folderRow + 1].value = formatText;
+    } else {
+      rowItems_[folderRow].subtitle = folderText;
+      rowItems_[folderRow + 1].subtitle = formatText;
+    }
   }
 
   props.action = ACTION_ROW;

@@ -19,6 +19,8 @@ class ButtonOptionsActivity final : public UiListActivity {
 
  private:
   static constexpr int MAX_ROWS = 4;
+  // Descriptions show in full; this is well past the longest one.
+  static constexpr uint8_t DESCRIPTION_LINES = 6;
 
   struct RowDef {
     StrId title = StrId::STR_NONE_OPT;
@@ -43,6 +45,7 @@ class ButtonOptionsActivity final : public UiListActivity {
   UIIcon rowTrailingIcon(int index) const override;
   bool rowMuted(int index) const override;
   bool rowValueMedium(int) const override { return true; }
+  uint8_t rowSubtitleLines() const override { return DESCRIPTION_LINES; }
   const char* headerTitle() const override;
   void buildScreen(UiScreen& screen) override;
   void activateIndex(int index) override;

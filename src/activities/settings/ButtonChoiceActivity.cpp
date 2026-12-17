@@ -36,6 +36,7 @@ void ButtonChoiceActivity::onEnter() {
 }
 
 UIIcon ButtonChoiceActivity::rowIcon(const int index) const {
+  if (unavailable(index)) return UIIcon::None;
   return index == current ? UIIcon::RadioChecked : UIIcon::RadioUnchecked;
 }
 
@@ -44,7 +45,7 @@ UIIcon ButtonChoiceActivity::rowTrailingIcon(const int index) const {
 }
 
 void ButtonChoiceActivity::activateIndex(const int index) {
-  if (index < 0 || index >= listCount()) return;
+  if (index < 0 || index >= listCount() || unavailable(index)) return;
   app.clearTapFlash();
   onSelect(index);
   finish();
@@ -64,6 +65,8 @@ void ButtonChoiceActivity::buildScreen(UiScreen& screen) {
     items_[i].label = labels[i].c_str();
     if (i < static_cast<int>(values.size())) items_[i].value = values[i].c_str();
     items_[i].actionValue = static_cast<int16_t>(i);
+    items_[i].enabled = !unavailable(i);
+    if (i == unavailableFrom) items_[i].sectionHeading = I18N.get(unavailableHeading);
   }
   props.items = items_.data();
   props.count = static_cast<uint16_t>(total);

@@ -1069,6 +1069,11 @@ void BaseTheme::drawSelectionHandle(const GfxRenderer& renderer, const Rect rect
   renderer.fillRect(left ? rect.x + radius : rect.x, rect.y, radius, radius);
 }
 
+void BaseTheme::drawSelectionFill(const GfxRenderer& renderer, const Rect rect) const {
+  renderer.fillRectDither(rect.x, rect.y, rect.width, rect.height, Color::LightGray,
+                          GfxRenderer::DitherMode::PreserveInk);
+}
+
 void BaseTheme::drawSelectionActions(const GfxRenderer& renderer, const Rect rect, const int count,
                                      const int firstAction) {
   const auto& metrics = UITheme::getInstance().getMetrics();
