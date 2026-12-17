@@ -372,7 +372,8 @@ void ReaderToolbarUi::buildSheet(UiScreen& screen) {
   const int sheetTop = dock.y;
 
   // Header band.
-  const int bandY = BoardConfig::ACTIVE.headerOffsetY + (BaseTheme::HEADER_STATUS_TOP - UITheme::getInstance().getMetrics().topPadding);
+  // At HEADER_STATUS_TOP below the bezel offset, where every other Kaft screen has it.
+  const int bandY = BoardConfig::ACTIVE.headerOffsetY + BaseTheme::HEADER_STATUS_TOP;
   const int headerTop = statusStripH(r);  // title row starts under the status strip
   const int headerRowH = px(r, HEADER_ROW_H);
   const int button = px(r, HEADER_BUTTON);

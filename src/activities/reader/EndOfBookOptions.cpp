@@ -217,7 +217,8 @@ void EndOfBookOptions::renderKaft(GfxRenderer& r) {
   for (auto& hit : kaftHits) hit = Rect();
 
   // Status row, as every Kaft screen has it.
-  const int bandY = BoardConfig::ACTIVE.headerOffsetY + (BaseTheme::HEADER_STATUS_TOP - metrics.topPadding);
+  // At HEADER_STATUS_TOP below the bezel offset, where every other Kaft screen has it.
+  const int bandY = BoardConfig::ACTIVE.headerOffsetY + BaseTheme::HEADER_STATUS_TOP;
   GUI.drawHeaderStatusRow(r, fui::Rect{static_cast<int16_t>(content.x), static_cast<int16_t>(bandY),
                                        static_cast<int16_t>(content.width),
                                        static_cast<int16_t>(GUI.headerStatusRowStrip())});
