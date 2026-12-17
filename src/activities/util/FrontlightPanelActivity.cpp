@@ -278,8 +278,8 @@ void FrontlightPanelActivity::close() { finish(); }
 // Back from there closes the panel too, so the screen below repaints whole.
 void FrontlightPanelActivity::openAutoWarmthSettings() {
   persistLightSettings();
-  auto activity = makeUniqueNoThrow<SettingsActivity>(renderer, mappedInput, SettingsSection::Display,
-                                                      SettingsGroup::AutoWarmth);
+  auto activity =
+      makeUniqueNoThrow<SettingsActivity>(renderer, mappedInput, SettingsSection::Display, SettingsGroup::AutoWarmth);
   if (!activity) {
     LOG_ERR("FLP", "OOM: auto warmth settings");
     return;
