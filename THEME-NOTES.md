@@ -6,8 +6,11 @@ its own theme ("Kaft", which started as a copy of Lyra). Not for upstream.
 [README.md](README.md) is the introduction; this file is for whoever works on
 the code.
 
-Built for the 4 Plus or better: features may assume PSRAM, the 16-level gray
-UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
+Built for the Metalio E-Ink 4 Plus; the Xteink X4 Pro is an experimental
+second device (see [X4PRO-NOTES.md](X4PRO-NOTES.md)). Features may assume PSRAM
+and `.ttf` fonts, but use each board's pixel-density scale and gray
+capabilities. The Metalio has 16 gray levels; the X4 Pro has four tones. Only
+`.ttf`/`.otf` fonts are used.
 
 ## What this branch adds
 
@@ -1120,6 +1123,8 @@ CROSSPOINT_SIM_WINDOW_SCALE=0.75 ~/.local/bin/pio run -e simulator_metalio_eink4
 
 - The window shows the 4 Plus screen (684 x 1216). `CROSSPOINT_SIM_WINDOW_SCALE`
   sets its size: 0.75 fits a laptop screen, 1 is full size.
+- There is no X4 Pro simulator target. Check its 480 x 800 layout, four tones,
+  refresh behavior and touch timing on the device.
 - Click to tap. Esc is Back, Return is Confirm, H is the Home key.
 - Books go in `fs_/books/`. `fs_/` is the pretend memory card; delete
   `fs_/.crosspoint/` to reset settings and caches.
