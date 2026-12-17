@@ -6,6 +6,7 @@
 #include <SPI.h>
 #include <XteinkDetect.h>
 #include <esp_sleep.h>
+#include <freertos/idf_additions.h>
 
 #include <atomic>
 
@@ -57,7 +58,9 @@ void usbPollTaskEntry(void*) {
     vTaskDelay(pdMS_TO_TICKS(10));
   }
   usbPollRunning = false;
-  vTaskDelete(nullptr);
+  // Only stopped before deep sleep. Park rather than delete: a stack placed with
+  // xTaskCreateWithCaps cannot be freed by its own task.
+  vTaskSuspend(nullptr);
 }
 
 #endif
@@ -183,7 +186,10 @@ void HalGPIO::begin() {
   // traced worst case (charger-read failure falling back to the gauge,
   // extra I2C transactions but no added depth) runs ~1.5KB. 2KB holds
   // ~1.4x that worst case.
-  if (xTaskCreate(usbPollTaskEntry, "usb_poll", 2048, nullptr, 2, nullptr) != pdPASS) {
+  // Stack in PSRAM: internal DMA memory is what Wi-Fi needs to join.
+  if (xTaskCreateWithCaps(usbPollTaskEntry, "usb_poll", 2048, nullptr, 2, nullptr, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) !=
+          pdPASS &&
+      xTaskCreate(usbPollTaskEntry, "usb_poll", 2048, nullptr, 2, nullptr) != pdPASS) {
     usbPollRunning = false;
     LOG_ERR("GPIO", "USB poller unavailable; using main-loop reads");
   }
