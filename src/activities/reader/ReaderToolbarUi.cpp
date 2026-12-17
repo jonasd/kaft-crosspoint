@@ -384,8 +384,10 @@ void ReaderToolbarUi::buildSheet(UiScreen& screen) {
     GUI.drawHeaderStatusRow(r, box(l, bandY, rowW, GUI.headerStatusRowStrip()));
   }
 
-  // Title row: home (left), book title (centre), frontlight (right).
-  const int titleY = headerTop + (headerRowH - button) / 2;
+  // Title row: home (left), book title (centre), frontlight (right). Its 40 px
+  // boxes sit where KaftHeader puts every other screen's title row: 12 above
+  // the row's 1 px foot, so the gap under the status bar matches.
+  const int titleY = headerTop + headerRowH - px(r, 1) - px(r, 12) - button;
   int headerHits = 0;
   for (int i = 0; i < sheet_.count; ++i) {
     Item& it = sheet_.items[i];
@@ -407,7 +409,7 @@ void ReaderToolbarUi::buildSheet(UiScreen& screen) {
     const int textW = r.getTextWidth(TITLE_FONT, shown.c_str(), EpdFontFamily::BOLD);
     const int lh = r.getLineHeight(TITLE_FONT);
     if (maxW > 0 && textW <= maxW) {
-      r.drawText(TITLE_FONT, l + (rowW - textW) / 2, headerTop + (headerRowH - lh) / 2, shown.c_str(), true,
+      r.drawText(TITLE_FONT, l + (rowW - textW) / 2, titleY + (button - lh) / 2, shown.c_str(), true,
                  EpdFontFamily::BOLD);
     }
   }
