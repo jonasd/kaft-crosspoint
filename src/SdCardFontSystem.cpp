@@ -188,7 +188,7 @@ uint8_t scaledUiPointSize(const uint8_t pointSize) {
 // The size of a bitmap family to load for a UI slot. Bitmap families ship
 // fixed sizes, so a scaled board takes the nearest one (15 pt becomes 14 pt).
 uint8_t bitmapUiSize(const SdCardFontFamilyInfo& family, const uint8_t pointSize) {
-  if (BoardConfig::DEFAULT_DEVICE.uiScale == 1.0f) return pointSize;
+  if (HalDisplay::UI_SCALE == 1.0f) return pointSize;
   const SdCardFontFileInfo* nearest = family.findNearestSize(pointSize);
   return nearest ? nearest->pointSize : pointSize;
 }

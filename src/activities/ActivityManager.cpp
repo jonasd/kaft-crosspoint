@@ -229,14 +229,15 @@ void ActivityManager::loop() {
       ++screenVisit;
       ActivityResult pendingResult = std::move(currentActivity->result);
 
-      // Destroy the current activity
+      // A missing book can pop the reader before it paints over the A4 splash.
+      const bool cleanHome = BoardConfig::isEegoA4() && stackActivities.empty() && currentActivity->isReaderActivity();
       exitActivity(lock);
       pendingAction = PendingAction::None;
 
       if (stackActivities.empty()) {
         LOG_DBG("ACT", "No more activities on stack, going home");
         lock.unlock();  // goHome may acquire its own lock
-        goHome();
+        goHome(HomeMenuItem::NONE, cleanHome);
         continue;  // Will launch goHome immediately
 
       } else {
@@ -409,10 +410,13 @@ void ActivityManager::goToReader(std::string path, const bool allowFastInitialRe
   }
 }
 
-void ActivityManager::goToSleep(bool fromTimeout) {
-  replaceActivity(std::make_unique<SleepActivity>(renderer, mappedInput, fromTimeout));
+bool ActivityManager::goToSleep(bool fromTimeout) {
+  auto sleep = std::make_unique<SleepActivity>(renderer, mappedInput, fromTimeout);
+  auto* screen = sleep.get();
+  replaceActivity(std::move(sleep));
   if (pendingAction == PendingAction::Replace) pendingAction = PendingAction::ReplaceForSleep;
   loop();  // Important: sleep screen must be rendered immediately, the caller will go to sleep right after this returns
+  return currentActivity.get() == screen && !screen->drewGray16Image;
 }
 
 void ActivityManager::goToBoot() { replaceActivity(std::make_unique<BootActivity>(renderer, mappedInput)); }
@@ -436,7 +440,7 @@ void ActivityManager::goHome(bool cleanInitialRefresh) {
     const auto isReader = [](const Activity* a) { return a && (a->name == "EpubReader" || a->name == "XtcReader"); };
     bool fromBook = isReader(currentActivity.get());
     for (const auto& a : stackActivities) fromBook = fromBook || isReader(a.get());
-    if (fromBook) cleanInitialRefresh = true;
+    if (fromBook || initialMenuItem == HomeMenuItem::SETTINGS_MENU) cleanInitialRefresh = true;
   }
 #endif
   // EEGO A4: after a gray reader page, a fast refresh leaves the page ghosting

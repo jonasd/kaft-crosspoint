@@ -4,7 +4,7 @@
 #include <EInkDisplay.h>
 
 // Gray UI: screens that ask for it are drawn as a 16-level image, with
-// anti-aliased text, icons and corners and flat grays, on panels that take
+// anti-aliased text, icons and corners, on panels that take
 // one. Compiled only where the board has one and the SDK provides the call.
 // The X4 Pro shows the same frames in its four tones (see displayGray4Frame).
 #ifndef CROSSPOINT_GRAY_UI
@@ -107,6 +107,9 @@ class HalDisplay {
   // (~770ms each on X3).
   void begin(bool seamless = false);
 
+  // CrossPoint uses physical pixels on every board except the Plus.
+  static constexpr float UI_SCALE = FREEINK_DEVICE_METALIO_EINK4_PLUS ? BoardConfig::DEFAULT_DEVICE.uiScale : 1.0f;
+
   // Display dimensions
   static constexpr uint16_t DISPLAY_WIDTH = EInkDisplay::DISPLAY_WIDTH;
   static constexpr uint16_t DISPLAY_HEIGHT = EInkDisplay::DISPLAY_HEIGHT;
@@ -119,6 +122,7 @@ class HalDisplay {
                  bool fromProgmem = false) const;
 
   void displayBuffer(RefreshMode mode = RefreshMode::FAST_REFRESH, bool turnOffScreen = false);
+  void displayWindow(uint16_t x, uint16_t y, uint16_t w, uint16_t h, bool turnOffScreen);
   // Non-blocking refresh (shadow-free): starts the panel waveform and returns
   // while the panel refreshes on its own. The framebuffer must stay untouched
   // until waitRefreshComplete(), and the caller must rebuild the differential
@@ -138,6 +142,14 @@ class HalDisplay {
 
   // Power management
   void deepSleep();
+  // How light the panel's four image gray levels look (black, dark, light, white; 0-255).
+  void imageGrayLevels(uint8_t levels[4]) const { einkDisplay.imageGrayLevels(levels); }
+  // Measures and records VCOM_DC where the panel supports it (EEGO A4). Takes
+  // several seconds and disturbs the image on screen: redraw afterwards.
+  void refreshVcom() { einkDisplay.refreshVcom(); }
+#if FREEINK_DEVICE_EEGO_A4
+  uint8_t calibrateVcom() { return einkDisplay.calibrateVcom(); }
+#endif
   // Power the panel down between frames, keeping its image; the next paint wakes it.
   void controllerIdle();
 
@@ -189,14 +201,6 @@ class HalDisplay {
   }
   bool displayGray16ImageAsync(const uint8_t* levels, bool fast) {
     return einkDisplay.displayGray16ImageAsync(levels, true, fast);
-  }
-  // True when displayGray16ImageWindow() can refresh one window of the last
-  // 16-level image instead of the whole panel (see the SDK facade).
-  bool supportsGray16ImageWindow() const { return einkDisplay.supportsGray16ImageWindow(); }
-  // `levels` is the full-panel image; the window's rows must be current across
-  // their full width. False when unsupported: the caller takes its full path.
-  bool displayGray16ImageWindow(const uint8_t* levels, uint16_t x, uint16_t y, uint16_t w, uint16_t h, bool fast) {
-    return einkDisplay.displayGray16ImageWindowAsync(levels, x, y, w, h, fast);
   }
 #endif
 #if CROSSPOINT_GRAY_UI

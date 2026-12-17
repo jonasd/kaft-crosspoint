@@ -871,7 +871,7 @@ void SettingsActivity::applyUiFont(const int choice) {
     if (!applied) {
       const char* const errorOptions[] = {tr(STR_OK_BUTTON)};
       optionPopup.showMessage("", tr(STR_UI_FONT_LOAD_FAILED), errorOptions, 1, 0, nullptr);
-      redrawFontPopupBackground = true;
+      redrawPopupBackground = true;
     }
   }
   if (!applied) return;
@@ -897,7 +897,7 @@ void SettingsActivity::applyUiFontScale(const int choice) {
       resetUi();
       const char* const errorOptions[] = {tr(STR_OK_BUTTON)};
       optionPopup.showMessage("", tr(STR_UI_FONT_LOAD_FAILED), errorOptions, 1, 0, nullptr);
-      redrawFontPopupBackground = true;
+      redrawPopupBackground = true;
       return;
     }
     resetUi();
@@ -1150,7 +1150,7 @@ void SettingsActivity::drawFooter() {
 }
 
 void SettingsActivity::render(RenderLock&& lock) {
-  if (std::exchange(redrawFontPopupBackground, false) && optionPopup.isActive()) {
+  if (std::exchange(redrawPopupBackground, false) && optionPopup.isActive()) {
     renderer.clearScreen();
     drawChrome();
     renderUi();

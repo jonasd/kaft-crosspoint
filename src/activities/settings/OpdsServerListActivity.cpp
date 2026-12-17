@@ -41,6 +41,8 @@ StrId opdsFormatLabel(uint8_t format) {
       return StrId::STR_FMT_TITLE_AUTHOR;
     case static_cast<uint8_t>(OpdsFilenameFormat::TitleOnly):
       return StrId::STR_FMT_TITLE;
+    case static_cast<uint8_t>(OpdsFilenameFormat::ServerFilename):
+      return StrId::STR_FMT_SERVER_FILENAME;
     default:
       return StrId::STR_FMT_AUTHOR_TITLE;
   }
@@ -220,7 +222,8 @@ void OpdsServerListActivity::handleSelection(const int selected) {
   // "Filename format": a radio list.
   if (selected == folderIndex() + 1) {
     openChoice(StrId::STR_OPDS_FILENAME_FORMAT,
-               {StrId::STR_FMT_AUTHOR_TITLE, StrId::STR_FMT_TITLE_AUTHOR, StrId::STR_FMT_TITLE},
+               {StrId::STR_FMT_AUTHOR_TITLE, StrId::STR_FMT_TITLE_AUTHOR, StrId::STR_FMT_TITLE,
+                StrId::STR_FMT_SERVER_FILENAME},
                SETTINGS.opdsFilenameFormat,
                [](const int idx) { SETTINGS.opdsFilenameFormat = static_cast<uint8_t>(idx); });
     return;

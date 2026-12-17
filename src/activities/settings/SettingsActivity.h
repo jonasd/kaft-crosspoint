@@ -38,6 +38,9 @@ enum class SettingAction {
   OpenAutoWarmth,
   OpenScreenOffset,
   About,
+#if FREEINK_DEVICE_EEGO_A4
+  CalibrateDisplay,
+#endif
 };
 
 struct SettingInfo {
@@ -210,7 +213,7 @@ class SettingsActivity final : public UiListActivity {
 
   // The clear cache confirmation and the UI font error message.
   OptionPopup optionPopup;
-  bool redrawFontPopupBackground = false;
+  bool redrawPopupBackground = false;
 
   // Row structure (label/actionValue), rebuilt only when the setting list
   // changes; rowValues_ holds the live value text, refreshed every

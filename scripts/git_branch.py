@@ -85,7 +85,7 @@ def inject_version(env):
     # version via build_flags in platformio.ini and are unaffected.
     kaft = env['PIOENV'] in ('metalio_eink4_plus', 'x4pro')
     if not kaft and env['PIOENV'] not in (
-        'default', 'sticky', 'x4c', 'metalio_eink4', 'papermono', 'eego_a4', 'picco', 'onepage'
+        'default', 'sticky', 'ws397', 'x4c', 'metalio_eink4', 'papermono', 'eego_a4', 'picco', 'onepage'
     ):
         return
 
