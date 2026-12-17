@@ -34,7 +34,10 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
+#include <cerrno>
 #include <cstdarg>
+#include <cstdlib>
 #include <cstring>
 #include <utility>
 #include <vector>
@@ -58,6 +61,7 @@
 #include "components/icons/hiResIcons.h"
 #include "UiFontIds.h"
 #include "fontIds.h"
+#include "network/CrossPointWebServer.h"
 #include "platform/S31TlsMemory.h"
 #include "platform/UsbSerialJtagHandoff.h"
 #include "sync/SyncEngine.h"
@@ -68,6 +72,7 @@
 #include "util/ScreenInsets.h"
 #include "util/ScreenshotUtil.h"
 #include "util/SlideSwitch.h"
+#include "util/TaskWatchdog.h"
 #include "util/Timezones.h"
 
 #if CROSSPOINT_VECTOR_FONTS
@@ -87,6 +92,17 @@ FontDecompressor fontDecompressor;
 SdCardFontSystem sdFontSystem;
 FontCacheManager fontCacheManager(renderer.getFontMap(), renderer.getSdCardFonts(), renderer.getTtfFonts());
 static unsigned long allowSleepAt = 0;
+
+// Debug hook: CMD:WIFI:<ssid>:<password> over serial joins WiFi and starts
+// the web server directly, bypassing on-device button navigation. Useful for
+// exercising the web server (e.g. reproducing network-related bugs) without
+// physical access to the device.
+static bool debugWifiConnecting = false;
+static unsigned long debugWifiStartedAt = 0;
+// A join that has not finished by then is a bad network or credentials; the
+// hook gives up so the device can return to its normal sleep behavior.
+static constexpr unsigned long kWifiDebugConnectTimeoutMs = 30000;
+static std::unique_ptr<CrossPointWebServer> debugWebServer;
 
 // Fonts
 #if !CROSSPOINT_ALLO_ONLY_UI
@@ -476,6 +492,8 @@ static bool joinWifiForSleep() {
   return true;
 }
 
+constexpr pluginevents::DrainLimits SLEEP_DRAIN_LIMITS{4, 15000};
+
 // Queues sleep.enter while the activity that is going to sleep still exists.
 static void queueSleepPluginEvents() {
   // Activity-owned state must be queued before sleep.enter. The hook is
@@ -511,7 +529,7 @@ static void deliverSleepPluginEvents(const bool allowNetwork) {
     return;
   }
   if (WiFi.status() == WL_CONNECTED) {
-    pluginevents::drain(nullptr);
+    pluginevents::drain(nullptr, 4, SLEEP_DRAIN_LIMITS);
     return;
   }
   // Any connect-flagged queued event justifies the join, not only
@@ -521,7 +539,7 @@ static void deliverSleepPluginEvents(const bool allowNetwork) {
     LOG_INF("SLP", "Sleep events not delivered: no queued event asks for a connection");
     return;
   }
-  if (joinWifiForSleep()) pluginevents::drain(nullptr);
+  if (joinWifiForSleep()) pluginevents::drain(nullptr, 4, SLEEP_DRAIN_LIMITS);
 }
 
 // Sync On Sleep: syncs the book the reader was showing. Runs after the sleep
@@ -628,7 +646,9 @@ void enterDeepSleep(bool fromTimeout = false) {
 
   activityManager.goToSleep(fromTimeout);
 
-  if (isQuickResumeSleep) {
+  // The E-Ink4-Plus driver draws the first frame after waking from the sleep
+  // image on the glass, so it keeps the frame for every sleep screen.
+  if (isQuickResumeSleep || BoardConfig::isMetalioEInk4Plus()) {
     saveSleepFrameBuffer();
   } else if (Storage.exists(SLEEP_FRAME_FILE)) {
     // A stale Quick Resume frame must not replace the selected sleep screen during wake.
@@ -978,6 +998,10 @@ void setup() {
           // the baseline for the first reader paint without refreshing the panel.
           renderer.cleanupGrayscaleWithFrameBuffer();
           allowFastInitialReaderRefresh = true;
+        } else {
+          // The sleep image is still on the glass; drivers that track the
+          // glass draw the first frame from it instead of from white.
+          display.setGlassFrame(display.getFrameBuffer());
         }
       } else {
         // With the fading fix the X3 wake refresh is not promoted to HALF, and
@@ -1049,6 +1073,15 @@ void setup() {
   allowSleepAt = millis() + (isSilentReboot ? 0 : 2000);
 }
 
+#ifdef CROSSPOINT_SERIAL_TEST_HOOKS
+static bool parseSerialNumber(const char* start, const char* end, long& value) {
+  char* next;
+  errno = 0;
+  value = strtol(start, &next, 10);
+  return next != start && next == end && errno != ERANGE && value >= 0;
+}
+#endif
+
 void loop() {
   static unsigned long maxLoopDuration = 0;
   const unsigned long loopStartTime = millis();
@@ -1070,7 +1103,7 @@ void loop() {
   scene.pageShown = homeShown || remoteContext;
   scene.storageBusy = activityManager.requiresExclusiveStorageLoop();
   scene.wifiOn = WiFi.getMode() != WIFI_MODE_NULL;
-  const bool remoteActed = bleturner::tick(scene);
+  bool remoteActed = bleturner::tick(scene);
 
   if (activityManager.requiresExclusiveStorageLoop()) {
     // USB Drive handed the raw SD card to the host. Do not run screenshots,
@@ -1131,35 +1164,45 @@ void loop() {
         uint8_t* buf = display.getFrameBuffer();
         logSerial.write(buf, bufferSize);
         logSerial.printf("SCREENSHOT_END\n");
+#ifdef CROSSPOINT_SERIAL_TEST_HOOKS
       } else if (cmd.startsWith("KEY ")) {
-        // CMD:KEY CONFIRM|BACK|NEXT|PREV: one click, as from a page turner.
+        // CMD:KEY CONFIRM|BACK|HOME|NEXT|PREV: one click, as from a page turner.
         String key = cmd.substring(4);
         key.trim();
         key.toUpperCase();
         const RemoteButton button = key == "CONFIRM" ? RemoteButton::Confirm
                                     : key == "BACK"  ? RemoteButton::Back
+                                    : key == "HOME"  ? RemoteButton::Home
                                     : key == "NEXT"  ? RemoteButton::Next
                                     : key == "PREV"  ? RemoteButton::Previous
                                                      : RemoteButton::None;
-        logSerial.print(mappedInputManager.injectRemoteClick(button) ? "KEY_OK\n" : "KEY_ERR\n");
-      } else if (cmd.startsWith("LIGHT ")) {
+        const bool accepted = mappedInputManager.injectRemoteClick(button);
+        remoteActed |= accepted;
+        logSerial.print(accepted ? "KEY_OK\n" : "KEY_ERR\n");
+      } else if (cmd == "LIGHT" || cmd.startsWith("LIGHT ")) {
         // CMD:LIGHT percent: frontlight brightness, 0 = off. Not saved.
-        const long percent = cmd.substring(6).toInt();
-        if (Frontlight.present() && percent >= 0 && percent <= 100) {
+        long percent;
+        if (Frontlight.present() && parseSerialNumber(cmd.c_str() + 5, cmd.c_str() + cmd.length(), percent) &&
+            percent <= 100) {
           if (percent > 0) Frontlight.setBrightness(static_cast<uint8_t>(percent));
           Frontlight.setOn(percent > 0);
           logSerial.print("LIGHT_OK\n");
         } else {
           logSerial.print("LIGHT_ERR\n");
         }
-      } else if (cmd.startsWith("TAP ")) {
+      } else if (cmd == "TAP" || cmd.startsWith("TAP ")) {
         // CMD:TAP fx fy [ms]: touch at a fraction (0..1) of the screen as it is shown, from the
         // top left, held ms milliseconds (default: lifted on the next loop pass).
         float fx = -1.0f;
         float fy = -1.0f;
-        unsigned long holdMs = 0;
-        if (sscanf(cmd.c_str() + 4, "%f %f %lu", &fx, &fy, &holdMs) >= 2 && fx >= 0 && fx <= 1 && fy >= 0 &&
-            fy <= 1) {
+        long holdMs = 0;
+        int afterX = 0, afterY = 0;
+        const char* args = cmd.c_str() + 3;
+        const char* end = cmd.c_str() + cmd.length();
+        if (sscanf(args, "%f%n %f%n", &fx, &afterX, &fy, &afterY) == 2 &&
+            isspace(static_cast<unsigned char>(args[afterX])) && fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1 &&
+            (args + afterY == end ||
+             (isspace(static_cast<unsigned char>(args[afterY])) && parseSerialNumber(args + afterY, end, holdMs)))) {
           // Inverse of GfxRenderer::tapToLogical's orientation mapping.
           float nx = fx;
           float ny = fy;
@@ -1179,11 +1222,26 @@ void loop() {
             default:
               break;
           }
-          gpio.injectTap(nx, ny, holdMs);
-          logSerial.print("TAP_OK\n");
+          logSerial.print(gpio.injectTap(nx, ny, holdMs) ? "TAP_OK\n" : "TAP_ERR\n");
         } else {
           logSerial.print("TAP_ERR\n");
         }
+      } else if (cmd.startsWith("WIFI:")) {
+        const String rest = cmd.substring(5);
+        const int sep = rest.indexOf(':');
+        if (sep < 0) {
+          LOG_ERR("DEBUGHOOK", "Usage: CMD:WIFI:<ssid>:<password>");
+        } else {
+          const String ssid = rest.substring(0, sep);
+          const String password = rest.substring(sep + 1);
+          LOG_INF("DEBUGHOOK", "Connecting to WiFi SSID '%s'", ssid.c_str());
+          powerManager.setPowerSaving(false);  // avoid WiFi init during clock-scaled low-power mode
+          WiFi.mode(WIFI_STA);
+          WiFi.begin(ssid.c_str(), password.c_str());
+          debugWifiConnecting = true;
+          debugWifiStartedAt = millis();
+        }
+#endif
       }
 #if CROSSPOINT_GRAY16_TUNING
       else {
@@ -1193,14 +1251,47 @@ void loop() {
     }
   }
 
+  // Debug hook: poll WiFi connection state and start the web server once
+  // joined, then pump handleClient() every loop tick.
+  if (debugWifiConnecting) {
+    if (WiFi.status() == WL_CONNECTED) {
+      debugWifiConnecting = false;
+      LOG_INF("DEBUGHOOK", "WiFi connected, IP=%s", WiFi.localIP().toString().c_str());
+      debugWebServer.reset(new CrossPointWebServer());
+      debugWebServer->begin(renderer);
+      LOG_INF("DEBUGHOOK", "Web server running: %d", debugWebServer->isRunning());
+    } else if (millis() - debugWifiStartedAt > kWifiDebugConnectTimeoutMs) {
+      // Invalid credentials must not hold the device awake indefinitely.
+      debugWifiConnecting = false;
+      WiFi.mode(WIFI_OFF);
+      LOG_ERR("DEBUGHOOK", "WiFi connect timed out after %lu ms", kWifiDebugConnectTimeoutMs);
+    } else {
+      static unsigned long lastWifiLog = 0;
+      if (millis() - lastWifiLog > 2000) {
+        lastWifiLog = millis();
+        LOG_DBG("DEBUGHOOK", "WiFi status: %d", WiFi.status());
+      }
+    }
+  }
+  if (debugWebServer && debugWebServer->isRunning()) {
+    // Mirror CrossPointWebServerActivity::loop()'s watchdog-safe burst
+    // handling so this debug hook doesn't trip the watchdog on its own.
+    resetTaskWatchdogIfSubscribed();
+    for (int i = 0; i < 500 && debugWebServer->isRunning(); i++) {
+      debugWebServer->handleClient();
+      if ((i & 0x1F) == 0x1F) resetTaskWatchdogIfSubscribed();
+      if ((i & 0x3F) == 0x3F) yield();
+    }
+  }
+
   // Check for any user activity (button press or release) or active background work
   static unsigned long lastActivityTime = millis();
   const bool userInput = gpio.wasAnyPressed() || gpio.wasAnyReleased() || gpio.wasTouchActivity() ||
-                         halTiltSensor.hadActivity() || remoteActed ||
-                         mappedInputManager.hasRemoteClick();
+                         halTiltSensor.hadActivity() || remoteActed || mappedInputManager.hasRemoteClick();
   if (userInput) lastInputTime = millis();
   idleDisplayWhileAwake();
-  if (userInput || activityManager.preventAutoSleep()) {
+  if (userInput || activityManager.preventAutoSleep() || debugWifiConnecting ||
+      (debugWebServer && debugWebServer->isRunning())) {
     lastActivityTime = millis();         // Reset inactivity timer
     powerManager.setPowerSaving(false);  // Restore normal CPU frequency on user activity
   }
@@ -1253,13 +1344,14 @@ void loop() {
   const bool powerDoubleClickEnabled =
       CrossPointSettings::hasPowerDoubleClick() && SETTINGS.doublePwrBtn != CrossPointSettings::IGNORE;
 
-#ifndef CROSSPOINT_NO_AUTO_SLEEP
-#define CROSSPOINT_NO_AUTO_SLEEP 0
-#endif
+#if defined(CROSSPOINT_NO_AUTO_SLEEP) && CROSSPOINT_NO_AUTO_SLEEP
   // CROSSPOINT_NO_AUTO_SLEEP=1 keeps the device awake on a test bench; the power key still sleeps it.
+  const unsigned long sleepTimeoutMs = 0;
+#else
+  const unsigned long sleepTimeoutMs = SETTINGS.getSleepTimeoutMs();
+#endif
   autowarmth::tick();  // about once a minute
 
-  const unsigned long sleepTimeoutMs = CROSSPOINT_NO_AUTO_SLEEP ? 0 : SETTINGS.getSleepTimeoutMs();
   if (sleepTimeoutMs > 0 && millis() - lastActivityTime >= sleepTimeoutMs) {
     LOG_DBG("SLP", "Auto-sleep triggered after %lu ms of inactivity", sleepTimeoutMs);
     enterDeepSleep(true);

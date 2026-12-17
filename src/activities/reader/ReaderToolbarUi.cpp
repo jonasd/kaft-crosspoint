@@ -483,7 +483,7 @@ void ReaderToolbarUi::buildSheet(UiScreen& screen) {
         // The panel's colour runs on through the bezel clearance at the glass edge.
         const bool lastItem = i + 1 == sheet_.count;
         kaftReaderKeypad(r, lastItem ? ::Rect(rc.x, rc.y, rc.width, rc.height + bottomInset) : rc, it.on,
-                         it.label.c_str());
+                         it.label.c_str(), it.pressed);
         break;
       }
       case Kind::Caption:

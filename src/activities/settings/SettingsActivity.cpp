@@ -75,14 +75,8 @@ bool showOnDevice(const SettingInfo& setting) {
       SETTINGS.vibration == CrossPointSettings::VIBRATION_OFF) {
     return false;
   }
-  if (setting.valuePtr == &CrossPointSettings::pwrBtnFootnoteBack &&
-      SETTINGS.shortPwrBtn != CrossPointSettings::SHORT_PWRBTN::FOOTNOTES &&
-      !(CrossPointSettings::hasPowerDoubleClick() && SETTINGS.doublePwrBtn == CrossPointSettings::FOOTNOTES)) {
-    return false;
-  }
   return true;
 }
-
 // End = not a row here: other categories (KOReader Sync, Status Bar, ...)
 // only group the web UI; their rows live on their own sub-screens.
 SettingsSection sectionFor(const SettingInfo& setting) {
@@ -105,8 +99,7 @@ bool isButtonMappingSetting(const SettingInfo& setting) {
   const auto field = setting.valuePtr;
   const bool power =
       setting.key && (std::strcmp(setting.key, "shortPwrBtn") == 0 || std::strcmp(setting.key, "doublePwrBtn") == 0);
-  return power || field == &CrossPointSettings::pwrBtnFootnoteBack ||
-         field == &CrossPointSettings::longPressButtonBehavior || field == &CrossPointSettings::sideButtonLayout ||
+  return power || field == &CrossPointSettings::longPressButtonBehavior || field == &CrossPointSettings::sideButtonLayout ||
          field == &CrossPointSettings::sideButtonFollowOrientation || shortcut_button::isSetting(field);
 }
 

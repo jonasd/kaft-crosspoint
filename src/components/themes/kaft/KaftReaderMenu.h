@@ -51,7 +51,8 @@ void kaftReaderNumberField(const GfxRenderer& r, const Rect& block, const char* 
 // 1-9, delete, 0, Confirm (index 9, 10, 11). Delete is only drawn with `deleteShown`.
 int kaftReaderKeypadHeight(const GfxRenderer& r);
 Rect kaftReaderKeypadKeyRect(const GfxRenderer& r, const Rect& panel, int key);
-void kaftReaderKeypad(const GfxRenderer& r, const Rect& panel, bool deleteShown, const char* confirmLabel);
+// `pressed` (grid order, -1 none) is drawn inverted, like a tapped keyboard key.
+void kaftReaderKeypad(const GfxRenderer& r, const Rect& panel, bool deleteShown, const char* confirmLabel, int pressed);
 
 // Row: label left (SemiBold 15), value right (secondary). Divider below unless last.
 int kaftReaderRowHeight(const GfxRenderer& r);

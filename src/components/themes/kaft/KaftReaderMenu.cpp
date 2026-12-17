@@ -571,23 +571,25 @@ Rect kaftReaderKeypadKeyRect(const GfxRenderer& r, const Rect& panel, const int 
   return Rect(panel.x + x0, panel.y + pad + row * (h + gap), x1 - x0, h);
 }
 
-void kaftReaderKeypad(const GfxRenderer& r, const Rect& panel, const bool deleteShown, const char* confirmLabel) {
+void kaftReaderKeypad(const GfxRenderer& r, const Rect& panel, const bool deleteShown, const char* confirmLabel,
+                      const int pressed) {
   kaftGrayFill(r, panel.x, panel.y, panel.width, panel.height, KaftShade::PLACEHOLDER);
   const int radius = kaftReaderPx(r, PLATE_RADIUS);
   for (int key = 0; key < 12; ++key) {
     if (key == 9 && !deleteShown) continue;
     const Rect rc = kaftReaderKeypadKeyRect(r, panel, key);
-    const bool confirm = key == 11;
-    r.fillRoundedRect(rc.x, rc.y, rc.width, rc.height, radius, confirm ? Color::Black : Color::White);
+    // Confirm is ink on paper keys; a pressed key swaps the two, as on the keyboard.
+    const bool ink = (key == 11) != (key == pressed);
+    r.fillRoundedRect(rc.x, rc.y, rc.width, rc.height, radius, ink ? Color::Black : Color::White);
     if (key == 9) {
-      icon(r, icon_k_backspace, rc, 0);
-    } else if (confirm) {
+      icon(r, icon_k_backspace, rc, 0, !ink);
+    } else if (key == 11) {
       const int x = rc.x + (rc.width - r.getTextWidth(LABEL_FONT, confirmLabel, BOLD)) / 2;
-      r.drawText(LABEL_FONT, x, rc.y + (rc.height - r.getLineHeight(LABEL_FONT)) / 2, confirmLabel, false, BOLD);
+      r.drawText(LABEL_FONT, x, rc.y + (rc.height - r.getLineHeight(LABEL_FONT)) / 2, confirmLabel, !ink, BOLD);
     } else {
       const char digit[2] = {static_cast<char>('0' + (key == 10 ? 0 : key + 1)), '\0'};
       const int x = rc.x + (rc.width - r.getTextWidth(KEY_FONT, digit, BOLD)) / 2;
-      r.drawText(KEY_FONT, x, rc.y + (rc.height - r.getLineHeight(KEY_FONT)) / 2, digit, true, BOLD);
+      r.drawText(KEY_FONT, x, rc.y + (rc.height - r.getLineHeight(KEY_FONT)) / 2, digit, !ink, BOLD);
     }
   }
 }
