@@ -88,7 +88,7 @@ Kaft is built on top of CrossPoint and takes in its changes from time to time.
 | --- | --- |
 | Last update from CrossPoint | 17 December 2026 |
 | CrossPoint version | 2.1.0 |
-| CrossPoint commit | [`1ba9ca2f`](https://github.com/crosspoint-reader/crosspoint-reader/commit/1ba9ca2f) on the Metalio E-Ink 4 Plus branch ([pull request 4277](https://github.com/crosspoint-reader/crosspoint-reader/pull/4277)) |
+| CrossPoint commit | [`7b87ed8a`](https://github.com/crosspoint-reader/crosspoint-reader/commit/7b87ed8a) on the Metalio E-Ink 4 Plus branch ([pull request 4277](https://github.com/crosspoint-reader/crosspoint-reader/pull/4277)) |
 | Single fixes taken since | 17 December 2026: the first automatic Wi-Fi connection gets the full time ([`665c2ec2`](https://github.com/crosspoint-reader/crosspoint-reader/commit/665c2ec2)), a refused Wi-Fi scan is retried ([`e0f8fa18`](https://github.com/crosspoint-reader/crosspoint-reader/commit/e0f8fa18)), the reader stays awake during auto page turn ([`1946892a`](https://github.com/crosspoint-reader/crosspoint-reader/commit/1946892a)), 100% only at a book's end ([`57c17e41`](https://github.com/crosspoint-reader/crosspoint-reader/commit/57c17e41)) |
 
 Other fixes and features added to CrossPoint after 3 December 2026 are not in
