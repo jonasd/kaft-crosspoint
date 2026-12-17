@@ -21,7 +21,9 @@ void kaftReaderVeil(const GfxRenderer& r, int bottom);
 void kaftReaderPaper(const GfxRenderer& r, const Rect& rc);
 
 // Square tile: 24 px icon, label (Medium 14), optional second line (secondary).
-void kaftReaderTile(const GfxRenderer& r, const Rect& rc, const MaskArt* icon, const char* label, const char* sub);
+// `enabled` false draws the icon and label in the tertiary gray (a tile that does nothing now).
+void kaftReaderTile(const GfxRenderer& r, const Rect& rc, const MaskArt* icon, const char* label, const char* sub,
+                    bool enabled = true);
 
 // Sub-sheet header: back chevron button on the left, title (SemiBold 18), divider.
 // rc is the whole header block (kaftReaderSubHeaderHeight tall). `value` is an
@@ -76,10 +78,14 @@ void kaftReaderRadioRow(const GfxRenderer& r, const Rect& rc, const char* label,
                         const MaskArt* trailing, bool checked, bool divider, const char* detail = nullptr);
 
 // Pager: full-width row on the paper, chevron left, "Page x of y" centred, chevron right.
-void kaftReaderPager(const GfxRenderer& r, const Rect& rc, const char* text, bool prevEnabled, bool nextEnabled);
+// `compact`: the same parts at the right of a sub-sheet's title row, with 40 px chevron targets.
+void kaftReaderPager(const GfxRenderer& r, const Rect& rc, const char* text, bool prevEnabled, bool nextEnabled,
+                     bool compact = false);
 // Rects of the two chevrons inside a pager rect.
-Rect kaftReaderPagerPrevRect(const GfxRenderer& r, const Rect& pager);
-Rect kaftReaderPagerNextRect(const GfxRenderer& r, const Rect& pager);
+Rect kaftReaderPagerPrevRect(const GfxRenderer& r, const Rect& pager, bool compact = false);
+Rect kaftReaderPagerNextRect(const GfxRenderer& r, const Rect& pager, bool compact = false);
+// Place of the compact pager in a sub-sheet header block: sized to its text, 8 px from the right edge.
+Rect kaftReaderCompactPagerRect(const GfxRenderer& r, const Rect& header, const char* text);
 
 // One option of a segmented control (40 tall): selected = dark plate with paper
 // text, else the light plate. `first`/`last` round the control's outer corners.

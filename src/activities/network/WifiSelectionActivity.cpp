@@ -14,10 +14,13 @@
 #include "MappedInputManager.h"
 #include "WifiCredentialStore.h"
 #include "activities/util/KeyboardEntryActivity.h"
+#include "components/KaftShade.h"
 #include "components/MaskIcon.h"  // designToLogical
 #include "components/StatusLine.h"
+#include "components/StatusMessage.h"
 #include "components/ThemedRowList.h"
 #include "components/UITheme.h"
+#include "components/themes/kaft/KaftTheme.h"
 #include "fontIds.h"
 #include "util/PluginEvents.h"
 
@@ -26,7 +29,11 @@ namespace fui = freeink::ui;
 namespace {
 constexpr fui::ActionId ACTION_ROW = 1;
 constexpr fui::ActionId ACTION_SCAN = 2;
-constexpr int MAC_ROW_DESIGN_PX = 53;  // Kaft's MAC row: 16 pad + 20 text + 16 pad + divider
+
+// Bottom of the Kaft header and MAC row: where the screen below them starts.
+int belowMacRow(const GfxRenderer& renderer, const ThemeMetrics& metrics) {
+  return metrics.topPadding + metrics.headerHeight + GUI.rowListMinHeight(renderer);
+}
 
 // Leading signal icon of a network row (Kaft): >= -60 dBm full, >= -70 two bars, else one.
 UIIcon signalIcon(const int32_t rssi) {
@@ -43,21 +50,43 @@ WifiSelectionActivity::WifiSelectionActivity(GfxRenderer& renderer, MappedInputM
       allowAutoConnect(autoConnect),
       statusOverReader(statusOverReader) {}
 
-// Shows or clears the quiet-phase status line when the phase changes. Runs in loop(), so the
+// Shows or clears the status line when the phase changes. Runs in loop(), so the
 // render lock is ours to take (render() must not).
 void WifiSelectionActivity::updateStatusLine() {
   QuietStatus wanted = QuietStatus::None;
   if (quietPhase()) wanted = state == WifiSelectionState::SCANNING ? QuietStatus::Finding : QuietStatus::Connecting;
+  // Kaft has no scanning screen: the list screen waits empty with the message in the status line.
+  else if (state == WifiSelectionState::SCANNING && GUI.hasRowList()) wanted = QuietStatus::Finding;
   if (wanted == shownStatus) return;
   shownStatus = wanted;
   RenderLock lock(*this);
   if (wanted == QuietStatus::None) {
     statusline::clear();
+    // Our own screen showed it in its header: redraw without it (the quiet phase draws no screen).
+    if (GUI.hasRowList()) requestUpdate();
     return;
   }
   const char* text = wanted == QuietStatus::Finding ? tr(STR_STATUS_FINDING_WIFI) : tr(STR_STATUS_CONNECTING_WIFI);
+  if (!quietPhase()) {
+    // A screen of our own is drawn: its header row shows the message.
+    statusline::set(text);
+    requestUpdate();
+    return;
+  }
   statusline::show(renderer, text, statusline::Tone::Working,
                    statusOverReader ? statusline::Where::Reader : statusline::Where::Header);
+}
+
+// Kaft "No networks found": the hidden-network row is the only one, so it sits at the bottom
+// and the message fills the space above it.
+bool WifiSelectionActivity::onlyHiddenRow() const {
+  return GUI.hasRowList() && realNetworkCount == 0 && networks.size() == 1 && networks[0].isHiddenPlaceholder;
+}
+
+// Top of that bottom row (its divider is drawn above it, not below).
+int WifiSelectionActivity::bottomRowTop() const {
+  const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+  return safe.y + safe.height - (GUI.rowListMinHeight(renderer) - designToLogical(renderer, 1));
 }
 
 void WifiSelectionActivity::onRowEvent(const fui::ActionEvent& event, void* user) {
@@ -451,10 +480,12 @@ void WifiSelectionActivity::promptHiddenSsid() {
 
   // Suppress rendering during the activity transition (see render()).
   state = WifiSelectionState::HIDDEN_SSID_ENTRY;
-  startActivityForResult(std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_ENTER_WIFI_SSID),
-                                                                 "",  // No initial text
-                                                                 32,  // Max SSID length (IEEE 802.11: 32 bytes)
-                                                                 InputType::Text),
+  auto keyboard = std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_ENTER_WIFI_SSID),
+                                                          "",  // No initial text
+                                                          32,  // Max SSID length (IEEE 802.11: 32 bytes)
+                                                          InputType::Text);
+  keyboard->setHeaderValue(tr(STR_SSID_LABEL));  // Kaft: the secondary value at the right of the header
+  startActivityForResult(std::move(keyboard),
                          [this](const ActivityResult& result) {
                            if (result.isCancelled) {
                              state = WifiSelectionState::NETWORK_LIST;
@@ -890,11 +921,11 @@ void WifiSelectionActivity::render(RenderLock&&) {
   GUI.drawHeader(renderer, Rect{0, metrics.topPadding, renderer.getScreenWidth(), metrics.headerHeight},
                  tr(STR_WIFI_NETWORKS), countStr);
   const Rect macBand{screen.x, metrics.topPadding + metrics.headerHeight, screen.width,
-                     GUI.hasRowList() ? designToLogical(renderer, MAC_ROW_DESIGN_PX) : metrics.tabBarHeight};
+                     GUI.hasRowList() ? GUI.rowListMinHeight(renderer) : metrics.tabBarHeight};
   if (GUI.hasRowList()) {
     // Kaft: the MAC is a list row (label left, address right) above the networks.
     const BaseTheme::ListRowSpec macRow{tr(STR_MAC_ADDRESS), nullptr, cachedMacAddress.c_str()};
-    GUI.drawRowListRow(renderer, macBand, macRow, /*highlight=*/false, /*revealWidth=*/0);
+    GUI.drawRowListRow(renderer, macBand, macRow, /*highlight=*/false);
   } else {
     GUI.drawSubHeader(renderer, macBand, cachedMacLabel.c_str());
   }
@@ -953,11 +984,14 @@ void WifiSelectionActivity::buildListScreen(UiScreen& screen) {
   // Content below the header + MAC band, above the legend line.
   const bool themed = GUI.hasRowList();
   const int macBandHeight =
-      themed ? designToLogical(renderer, MAC_ROW_DESIGN_PX) : metrics.tabBarHeight + metrics.verticalSpacing;
+      themed ? GUI.rowListMinHeight(renderer) : metrics.tabBarHeight + metrics.verticalSpacing;
+  const bool hiddenOnly = onlyHiddenRow();
   screen.setContentMarginFromScreen(fui::Insets{
-      static_cast<int16_t>(safe.y + metrics.topPadding + metrics.headerHeight + macBandHeight),
+      static_cast<int16_t>(hiddenOnly ? bottomRowTop()
+                                      : safe.y + metrics.topPadding + metrics.headerHeight + macBandHeight),
       static_cast<int16_t>(renderer.getScreenWidth() - (safe.x + safe.width)),
-      static_cast<int16_t>(renderer.getScreenHeight() - (safe.y + safe.height) + metrics.verticalSpacing * 2),
+      static_cast<int16_t>(renderer.getScreenHeight() - (safe.y + safe.height) +
+                           (hiddenOnly ? 0 : metrics.verticalSpacing * 2)),
       static_cast<int16_t>(safe.x)});
 
   if (networks.empty()) {
@@ -1014,12 +1048,21 @@ void WifiSelectionActivity::buildListScreen(UiScreen& screen) {
     return network.isEncrypted ? UIIcon::Lock : UIIcon::None;
   };
   options.partialRow = true;
+  options.lastDivider = !hiddenOnly;
   screen.syncListViewport(listNav, props, static_cast<int>(networks.size()));
   rowPitch = drawThemedRowList(screen, renderer, props, options);
 }
 
 void WifiSelectionActivity::renderNetworkList(const Rect* screen, const ThemeMetrics* metrics) {
   renderUi();
+  if (onlyHiddenRow()) {
+    const int top = belowMacRow(renderer, *metrics);
+    const int rowTop = bottomRowTop();
+    const int line = designToLogical(renderer, 1);
+    kaftGrayFill(renderer, screen->x, rowTop - line, screen->width, line, KaftShade::DIVIDER);
+    drawStatusMessage(renderer, Rect{screen->x, top, screen->width, rowTop - line - top}, tr(STR_NO_NETWORKS), nullptr,
+                      0, MessageIcon::Wifi);
+  }
   if (networks.empty() && !mappedInput.hasTouch()) {
     // Below the centered "no networks" line the app drew. Touch boards get an
     // on-screen Retry button from the screen builder instead of this hint.
@@ -1042,13 +1085,22 @@ void WifiSelectionActivity::renderNetworkList(const Rect* screen, const ThemeMet
 }
 
 void WifiSelectionActivity::renderConnecting(const Rect* screen, const ThemeMetrics* metrics) const {
+  if (GUI.hasRowList() && state == WifiSelectionState::CONNECTING) {
+    // Kaft: the Wi-Fi icon, "Connecting" and the network name, under the header and MAC row.
+    const int top = belowMacRow(renderer, *metrics);
+    drawStatusMessage(renderer, Rect{screen->x, top, screen->width, screen->y + screen->height - top},
+                      tr(STR_CONNECTING), selectedSSID.c_str(), 0, MessageIcon::Wifi);
+    return;
+  }
   constexpr int MAX_STATUS_LINES = 2;
   const auto height = renderer.getLineHeight(UI_10_FONT_ID);
   const auto top = screen->y + (screen->height - height) / 2;
   const int statusX = screen->x + metrics->contentSidePadding;
   const int statusWidth = screen->width - metrics->contentSidePadding * 2;
 
-  if (state == WifiSelectionState::SCANNING) {
+  if (state == WifiSelectionState::SCANNING && GUI.hasRowList()) {
+    // The status line says it (updateStatusLine).
+  } else if (state == WifiSelectionState::SCANNING) {
     const char* statusText = autoConnecting ? tr(STR_FINDING_SAVED_WIFI) : tr(STR_SCANNING);
     const Rect statusBounds{statusX, screen->y, statusWidth, screen->height};
     UITheme::drawCenteredWrappedText(renderer, statusBounds, UI_10_FONT_ID, statusText, MAX_STATUS_LINES);
@@ -1092,6 +1144,13 @@ void WifiSelectionActivity::renderConnected(const Rect* screen, const ThemeMetri
 }
 
 void WifiSelectionActivity::renderConnectionFailed(const Rect* screen, const ThemeMetrics* metrics) const {
+  if (GUI.hasRowList()) {
+    // Kaft: the crossed-out Wi-Fi icon, "Connection failed" and the reason, under the header and MAC row.
+    const int top = belowMacRow(renderer, *metrics);
+    drawStatusMessage(renderer, Rect{screen->x, top, screen->width, screen->y + screen->height - top},
+                      tr(STR_CONNECTION_FAILED), connectionError.c_str(), 0, MessageIcon::WifiFailed);
+    return;
+  }
   const auto height = renderer.getLineHeight(UI_10_FONT_ID);
   const auto top = screen->y + (screen->height - height * 2) / 2;
 

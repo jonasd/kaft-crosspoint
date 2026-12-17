@@ -4,10 +4,12 @@
 
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "activities/Activity.h"
 #include "components/UiAppHost.h"
+#include "components/themes/BaseTheme.h"
 
 // Content for the shared details page (fui::publicationPage layout).
 struct DetailsSpec {
@@ -26,6 +28,9 @@ struct DetailsSpec {
   std::string description;         // plain text, or HTML when descriptionHtml
   bool descriptionHtml = false;
   std::string actionLabel;  // primary button; confirming finishes with a non-cancelled result
+  // Kaft page without a cover (Figma "Plugin details" 509:40128): label and value rows under a header
+  // with `title`, then the description.
+  std::vector<std::pair<std::string, std::string>> facts;
 };
 
 // Title, metadata and the start of the description, with the primary action
@@ -53,6 +58,18 @@ class DetailsActivity final : public Activity, private UiAppHost {
   void confirm();
   void cancel();
   void openMore();
+
+  // Kaft book page (Figma "OPDS book"): cover, title, author, a two-line excerpt, then the Details and
+  // primary buttons in the bottom band; without a cover, the facts page (renderKaftFacts). Drawn
+  // directly; taps are tested against the two rects.
+  bool kaftLayout() const;
+  void renderKaft();
+  void renderKaftFacts();
+  void drawKaftButtons();
+  void buildExcerpt();
+  std::string excerpt;
+  Rect primaryRect{};
+  Rect moreRect{};
 
   DetailsSpec spec;
   // Kept off the render task stack: a CJK title's SD-font glyph load runs on

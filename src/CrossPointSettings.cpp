@@ -426,7 +426,7 @@ int CrossPointSettings::getRefreshFrequency() const {
 void CrossPointSettings::clearSdFontFamily() {
   sdFontFamilyName[0] = '\0';
   fontPointSize =
-      snapToNearestPointSize(BUILTIN_READER_POINT_SIZES, std::size(BUILTIN_READER_POINT_SIZES), fontPointSize);
+      snapToNearestPointSize(BUILTIN_READER_SIZES, std::size(BUILTIN_READER_SIZES), fontPointSize);
   saveToFile();
 }
 
@@ -440,12 +440,12 @@ int CrossPointSettings::getReaderFontId(const uint8_t pointSize) const {
     // Fall through to built-in if SD font not found
   }
 
-  // A built-in family only exists at BUILTIN_READER_POINT_SIZES, so a size
+  // A built-in family only exists at BUILTIN_READER_SIZES, so a size
   // carried over from an SD family may not be one of them. ensureLoaded()
   // normally persists the snap; snap again here (without allocating — this runs
   // in the page render loop) so rendering is correct even before it has run.
   const uint8_t pt =
-      snapToNearestPointSize(BUILTIN_READER_POINT_SIZES, std::size(BUILTIN_READER_POINT_SIZES), pointSize);
+      snapToNearestPointSize(BUILTIN_READER_SIZES, std::size(BUILTIN_READER_SIZES), pointSize);
 #if CROSSPOINT_ALLO_ONLY_UI
   // Metalio's built-in reader font is Allo, loaded as a TTF face per size (no
   // Noto ids exist here). ensureLoaded() has bound it before rendering.

@@ -51,7 +51,55 @@ void EpubReaderFootnoteSelectActivity::drawHints() const {
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 }
 
+bool EpubReaderFootnoteSelectActivity::themed() const { return GUI.hasSelectionToolbar(); }
+
+bool EpubReaderFootnoteSelectActivity::wantsGrayFrame() const {
+  if (!themed()) return true;
+  return !(page && page->hasImages());
+}
+
+// Figma "Dictionary: choosing a word with buttons" (473:18237): the link is only highlighted on the
+// page, with no bar. A tap on a link selects it, a tap on the selected link opens it, a tap
+// anywhere else goes back to the page.
+void EpubReaderFootnoteSelectActivity::loopThemedTouch() {
+  int x = 0;
+  int y = 0;
+  if (!mappedInput.wasScreenTapped(x, y)) return;
+  const int slop = UITheme::getInstance().getMetrics().verticalSpacing / 2;
+  const int minWidth = UITheme::getInstance().getMetrics().minTouchHeight;
+  for (int i = 0; i < static_cast<int>(footnoteLinks.size()); ++i) {
+    if (footnoteLinks[i].link->contains(x - marginLeft, y - marginTop, slop, minWidth)) {
+      if (i == selected) {
+        performJump();
+      } else {
+        selected = i;
+        requestUpdate();
+      }
+      return;
+    }
+  }
+  ActivityResult result;
+  result.isCancelled = true;
+  setResult(std::move(result));
+  finish();
+}
+
+void EpubReaderFootnoteSelectActivity::renderThemed() {
+  renderer.clearScreen();
+  if (page) {
+    page->render(renderer, SETTINGS.getReaderFontId(), marginLeft, marginTop);
+  }
+  if (drawStatusBar) drawStatusBar();
+  if (!footnoteLinks.empty()) {
+    const PageLink* link = footnoteLinks[selected].link;
+    GUI.drawSelectionFill(renderer, Rect{link->x + marginLeft, link->y + marginTop, link->width, link->height});
+  }
+  drawHints();
+  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+}
+
 void EpubReaderFootnoteSelectActivity::loop() {
+  if (themed() && mappedInput.hasTouch()) loopThemedTouch();
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
     ActivityResult result;
     result.isCancelled = true;
@@ -123,6 +171,10 @@ bool EpubReaderFootnoteSelectActivity::drawHighlightWithSnapshot() {
 }
 
 void EpubReaderFootnoteSelectActivity::render(RenderLock&&) {
+  if (themed()) {
+    renderThemed();
+    return;
+  }
   // Differential fast path: only the highlight moved and the framebuffer still
   // holds a clean page.
   if (snapshotIdx >= 0 && !footnoteLinks.empty() && selected != snapshotIdx) {

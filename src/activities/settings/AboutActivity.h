@@ -13,13 +13,14 @@ class AboutActivity final : public UiListActivity {
   explicit AboutActivity(GfxRenderer& renderer, MappedInputManager& mappedInput);
 
   // The Picco adds a panel row and the EEGO A4 a UID row.
-  static constexpr int ITEM_COUNT = 14 + FREEINK_DEVICE_PICCO + FREEINK_DEVICE_EEGO_A4;
+  static constexpr int ITEM_COUNT = 15 + FREEINK_DEVICE_PICCO + FREEINK_DEVICE_EEGO_A4;
 
   void onEnter() override;
 
  private:
   int listCount() const override { return ITEM_COUNT; }
   bool rowValueMedium(int) const override { return true; }
+  UIIcon rowIcon(int index) const override;
   void buildScreen(UiScreen& screen) override;
   void activateIndex(int) override {}
   const char* headerTitle() const override;

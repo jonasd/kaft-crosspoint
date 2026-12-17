@@ -41,6 +41,8 @@ const uint8_t* iconForName(UIIcon icon) {
     case UIIcon::Folder:
       return FolderIcon;
     case UIIcon::Book:
+    case UIIcon::Globe:
+    case UIIcon::Cloud:
       return BookIcon;
     case UIIcon::Recent:
       return RecentIcon;

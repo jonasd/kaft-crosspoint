@@ -164,7 +164,7 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   shelf shows its placeholder and "Making covers" in the status line until
   the covers it shows are done, then redraws once; covers further along the
   stack are made without a redraw. Search, manual rebuild and the online icon are not on the Kaft
-  Library; OPDS stays a row on Add books.
+  Library; OPDS stays a row on Add books, with the cloud icon (`UIIcon::Cloud`).
   While the Library is open, the whole book index sits in PSRAM
   (`LibraryIndexFile::loadIntoPsram`, about 300 bytes a book, up to 2 MB), so
   Unread, Finished and search do not read the card field by field. It is
@@ -209,6 +209,34 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   `drawBand`'s `padDesign`). This moved every Kaft titled screen up about 11 design px. The
   segmented header keeps its old 12 px pad, so its title row moved up by the same amount as the
   divider. The "Folder: empty" frame was left alone.
+- No swipe actions (owner's call): rows have no swipe-to-delete. The
+  long-press sheets have these actions instead: Remove from device (Library
+  book sheet), Delete and Rename (Files, Bookmarks). `UiListActivity::handleSwipeDeleteInput` does nothing under
+  Kaft; CrossPoint's swipe-to-delete code stays in place so updates merge
+  cleanly.
+- Delete is instant (owner's call: "Instant, no confirm"): Remove from device
+  in the Library book sheet and Delete on a file in the Files sheet delete at
+  once, with no confirm screen and no undo. The list redraws in place and the
+  next row takes the deleted one's spot
+  (`LibraryListActivity::promptDeleteBookByPath`,
+  `FileBrowserActivity::deleteSelected`). Deleting a bookmark still asks, and
+  so does deleting a folder: a second sheet names it, says everything inside
+  will be deleted, and has one Delete button (owner: "show a second action
+  sheet where the user needs to confirm"). A tap outside, Back or a swipe
+  down keeps the folder.
+- Renaming a book in Files keeps its state: cache (reading position),
+  bookmarks, clippings, recents, the finished mark and the sidecar files
+  (`.key`, `.rights`, `.meta.json`) follow the new name
+  (`FileBrowserActivity::renameSelectedFile`).
+  A folder's hold sheet has Rename too (Figma comment on "Files: hold a folder"). It uses the same
+  keyboard screen; the folder is renamed with `ClippingStore::moveBook` (clippings of every book
+  inside follow), then each book and image inside gets its cache, bookmarks, recents entry, finished
+  mark, sleep-sync book and open-book path moved (`FileBrowserActivity::renameSelectedFolder`,
+  `moveBookState`). A failed cache or bookmark move only logs: the book is already in place and
+  rebuilds its cache. The Rename screen (Figma "Rename file") shows the current name in quotes at the
+  right of the header (`KeyboardEntryActivity::setHeaderValue`) and a clear button in the field
+  (24 px `clear.svg`, tap empties the text; shown on Kaft while there is text, not for passwords;
+  `showsClearButton`). The field is still the plain underline, not the rounded box of the design.
 - Scrolling full-screen lists (owner's call: only sheets that cover part of
   the screen turn pages). A swipe scrolls as far as the finger moved, in whole
   rows, at least one and at most a screenful (`UiListActivity::swipeRows`,
@@ -252,7 +280,7 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   lazy thumbs as the list, at the grid's size. The activity keeps the list
   machinery (selection, taps, long press for the book sheet, swipes) and
   `LibraryListActivity::alignGridRow` keeps a whole row at the top.
-  No swipe-to-delete in the grid. Button focus shows the list's plate around
+  Button focus shows the list's plate around
   the cell (not in the design).
 - Library header (other themes' segmented header):
   `BaseTheme::hasSegmentedHeader` / `drawSegmentedHeader`
@@ -269,8 +297,8 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   a plain title. Other themes keep the FreeInkUI header and tab bar.
 - List rows (Figma "List Item"): `kaft/KaftList.cpp` via `BaseTheme::hasRowList`
   and friends. `UiListActivity::drawRows` draws themed rows instead of the
-  SDK list (which cannot draw gray two-tone icons, full-width dividers or the
-  trash cell) and keeps the viewport, hit rects and swipe-to-delete. Used by
+  SDK list (which cannot draw gray two-tone icons or full-width dividers)
+  and keeps the viewport and hit rects. Used by
   the file browser, the File transfer tab and the Library. Rows are one line
   (names truncate); File transfer rows add a two-line description, Library
   rows a one-line author (`UiListActivity::rowSubtitleLines`). A
@@ -286,6 +314,27 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   network...". A gray "Connected" (the radio is joined to it at scan time; the
   scan keeps a live connection) or "Saved" label sits left of the lock. No
   legend line.
+- Wi-Fi and file transfer screens (Figma section 5, Wi-Fi errors 484:32563 / 32688 / 32879):
+  - OPDS icon: the cloud (`assets/kaft/icons/cloud.svg`, `UIIcon::Cloud`, `icon_k_cloud`) replaces the globe
+    on the File transfer OPDS row and the Library header's online action (designer comment on 421:887).
+    `UIIcon::Globe` stays only for the remote side of the KOReader sync result.
+  - Wi-Fi networks (`WifiSelectionActivity`): the MAC row is now `rowListMinHeight` high (57 design px, was
+    53). Connecting (manual join) shows the Wi-Fi icon, "Connecting" and the network name (message screen
+    area under the MAC row); the connection errors (failed, timed out) show the crossed-out Wi-Fi icon,
+    "Connection failed" and the reason. With no networks (only the hidden-network row) the message
+    "No networks found" fills the space and "Add hidden network..." sits alone at the bottom, with its
+    divider above it (`onlyHiddenRow`, `bottomRowTop`). Scanning keeps its old text (no frame).
+  - Wi-Fi password / Enter network name: only the titles changed ("Wi-Fi password", "Enter network name")
+    and the SSID screen passes "SSID" to `KeyboardEntryActivity::setHeaderValue`. The field, clear button
+    and hint line belong to the keyboard screen itself.
+  - File transfer running (`CrossPointWebServerActivity::renderServerRunningKaft`): network name at the
+    right of the header, a 278 design px QR code, the URL in bold, the ".local" URL, and a two-line help
+    text. Hotspot: "Connect your device to this Wi-Fi network", the name and a small Wi-Fi QR code, then
+    "Open this URL in your browser", the ".local" URL, the IP and a second small QR code. No sub-header and
+    no signal bars on Kaft. "Or http://" is capitalised.
+  - Calibre wireless (`CalibreConnectActivity::renderRunningKaft`): list rows (network name with the IP
+    address on the right, "Setup" with four lines 22 design px apart, "Status"), with the transfer
+    progress under Status. The setup steps use "1." numbering and curly quotes.
 - Bottom tab bar (touch only): `src/components/NavTabBar.cpp`. The theme says
   whether there is a bar (`BaseTheme::navBarHeight`; Kaft returns 0, so Kaft
   has no tab bar; Settings > Browse files opens the file browser);
@@ -293,8 +342,8 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   with `UiListActivity::listBottomInset()`. Taps are hit-tested in
   `ActivityManager::loop` only while the last frame drew the bar. Home has no
   menu rows with the bar: Home is touch-only for reaching other tabs on this
-  device. Plugins is a row in Settings and OPDS a row on Transfer; the one
-  rule is `NavTabBar::extraEntries`, read by Home, Settings and Transfer.
+  device. Plugins is a row in Settings (when plugins are on) and OPDS a row
+  on Transfer (when a server exists), with or without the bar.
 - Control panel (Figma "Frontlight panel"): a theme hook
   (`BaseTheme::hasControlCenter`, `layoutControlCenter`, `drawControlCenter`),
   so only Kaft draws it (`kaft/KaftControlCenter.cpp`); other themes keep the
@@ -312,6 +361,15 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   The panel has 3 square tiles (sleep device, invert colors, Bluetooth; the
   Bluetooth tile only when compiled in): refresh, orientation and the touch
   reader controls tile of the generic sheet are left out on Kaft.
+  Auto warmth on (and able to run: `autowarmth::target() >= 0`, so warm light and a synced clock):
+  the warmth row is drawn disabled, as in Figma 269:61240. The label reads "Auto warmth", the fill is
+  fill/track (#acaaa7, gray level 5, a local constant: `KaftShade::TRACK` is the lighter #c4c2be), the
+  label and value are text/primary on both sides of the fill (owner's call), the minus and plus are icon/tertiary, and the button shows the auto warmth icon on the light plate.
+  The row has no hit rects, so touch does nothing; buttons never touched warmth. It shows the live
+  warmth, which the schedule moves.
+  The label sits on the fill, and tinting also lightens what is under the text, so the fill under the
+  label is drawn darker first (`disabledTrack`). Icons: the warmth button is now the sun (`warmth.svg`
+  was the thermometer), `auto-warmth.svg` is new (`icon_cc_autoWarmth`).
   The veil needs a gray frame. Sleep now
   goes through `enterDeepSleep` / `ActivityManager::goToSleep` from main's loop.
 - Minimum touch height: every tappable button or control is at least 40
@@ -359,9 +417,9 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   live book; every other sheet gets the header band and the dim. So the pickers
   that change how the page looks (font, font size, font weight, orientation,
   line height, word and letter spacing, paragraph indentation, text alignment,
-  screen margin, publisher fonts, image display) and the Font sheet itself
-  (Font, Font size, Font weight, Text anti-aliasing, Focus reading) are sheets
-  over the live book
+  screen margin, publisher fonts, image display), the Font sheet itself
+  (Font, Font size, Font weight, Text anti-aliasing, Focus reading), Spacing &
+  layout and Advanced settings are sheets over the live book
   (`Sheet::overPage`, `EpubReaderActivity::isTextSheet`); the Status bar
   screens are a full-screen panel with the real status bar as their preview.
   The live sheets have
@@ -370,11 +428,14 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   most 60% of the screen height in portrait, 80% in landscape
   (`ReaderToolbarUi::kMaxSheetPercent*`, `rowBudget`/`rowHeight`); a dimmed
   sheet also stays below the header band (`bandRowBudget`). Rows that don't
-  fit, counted by their real height, go to the next page with the bottom pager,
-  never a scroll, and spread evenly over the fewest pages (`pagedRows` in
-  `EpubReaderActivity::buildMenuSheet` finds the lowest page height that still
-  needs no more pages). The main menu and More actions don't page. Pickers open
-  on their choice's page.
+  fit, counted by their real height, go to the next page with the pager,
+  never a scroll. The pager is the sheet's bottom row in portrait; in landscape
+  it sits at the right of the title row and takes no height
+  (`ReaderToolbarUi::pagerInTitleRow`, `kaftReaderCompactPagerRect`: 40 px
+  chevron targets, 4 px to the text, 8 px to the edge). Rows spread evenly over
+  the fewest pages (`pagedRows` in `EpubReaderActivity::buildMenuSheet` finds
+  the lowest page height that still needs no more pages). The main menu and More
+  actions don't page. Pickers open on their choice's page.
   A row inside a sheet that opens another sheet and has no value of its own shows
   how many rows that sheet has now ("5 options", `STR_N_OPTIONS`/`STR_ONE_OPTION`):
   today Page turning in Advanced settings. Main menu tiles don't get it (owner).
@@ -392,10 +453,9 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   Controls > Button mapping (see below). Haptic feedback lives
   in Settings > Controls > Haptic feedback (it applies everywhere), not in the
   reader menu. More actions holds only the three
-  action tiles. The main menu, Navigation, Go to %, More actions, the
-  list sheets Spacing & layout and Advanced settings, Dictionary, Page
-  turning and its sheets (incl. Auto page turn) use the main menu's look (header
-  band, dimmed book), with the same height cap as the live sheets.
+  action tiles. The main menu, Navigation, Go to %, More actions, Dictionary,
+  Page turning and its sheets (incl. Auto page turn) use the main menu's look
+  (header band, dimmed book), with the same height cap as the live sheets.
   A child row (`Item::child`: Publisher fonts under Embedded style, Chapter
   markers under the Book progress bar) has a 24 px arrow icon and its label and
   description at x = 52. A segmented control block is 16 px all round (Figma
@@ -449,6 +509,33 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   not the shared Kaft header, so shared header changes do not reach it (known
   debt). Leaf actions still dispatch through `EpubReaderMenuActivity::MenuAction`
   and `onReaderMenuConfirm`; keep that code.
+- Reader full screens (Figma Bookmarks 473:17814, Clippings 488:35540, Page as QR 473:19052, End of book
+  479:24354 / 479:24390 / 479:24426, Sync: progress found 484:30359, Landscape reader menu 488:34333):
+  - Bookmarks and Clippings (`EpubReaderBookmarksActivity`, `EpubReaderClippingListActivity`) draw the
+    Kaft header and themed rows through `prepareThemedRows` / `drawRows`: bookmark or note icon
+    (`UIIcon::Bookmark`, `UIIcon::Clipping`; `assets/kaft/icons/bookmarks.svg` was replaced by the current
+    Figma artwork, `clippings.svg` is new), bold excerpt or chapter, one description line that truncates
+    ("8%, 11/11, 1. The pier"; the separators were " - "). Rename uses the keyboard screen titled
+    "Rename bookmark" (`STR_RENAME_BOOKMARK`). The bookmark title is no longer drawn by hand.
+  - Page as QR (`QrDisplayActivity`): title "Page as QR", the code centred between the header divider and
+    the bottom, 25 design px from the sides (Kaft only; other themes keep the old layout).
+  - End of book (`EndOfBookOptions::renderKaft`): status row, the finished mark with "Finished reading" and
+    "On to the next one!" (`drawEmptyState`, `EmptyIcon::Finished`), up to three of the next books in the
+    folder as 2:3 covers with their name under them (a dashed slot for a missing one), and the Library's
+    bottom band with one "Home" button. With no next book the mark is centred and only Home shows; the
+    screen now always has the menu on Kaft (`menuActive`). A tap on a cover opens that book. Covers are
+    placeholders: nothing makes a thumb at this size on the end screen. Landscape shows only the message
+    and Home. Authors are not shown (the folder scan only has file names).
+  - Sync progress found (`KOReaderSyncActivity::drawKaftResult`, `kaftSyncBlock` in `KaftList.cpp`): two
+    blocks (remote, titled with the other device's name when it sent one, then local), each with an icon
+    (`UIIcon::Globe`, `UIIcon::Device`), chapter, page and overall percent lines, and a secondary
+    "Apply remote progress" / "Upload local progress" button under the text. The buttons are the tap
+    targets. "Progress found" lost its "!", "Remote:" and "Local:" lost their colons.
+  - Landscape main menu (`ReaderToolbarUi::buildSheet`): the six tiles sit in one row (`tilesPerRow`), the
+    sheet is 121 design px high; sub-sheets keep three across.
+  - Pager in the title row in landscape, and Spacing & layout and Advanced settings as live, undimmed
+    sheets (Figma comments on 421:1055, 421:835, 421:837) were checked against the code and are complete:
+    `isTextSheet` covers both, `pagerInTitleRow` / `kaftReaderCompactPagerRect` place the pager.
 - Keyboard (Figma "Keyboard"): a theme hook (`BaseTheme::hasKeyboard`,
   `keyboardPanelHeight`, `drawKeyboard`; Kaft in `kaft/KaftKeyboard.cpp`).
   `KeyboardEntryActivity` keeps the layouts, selection and input. Key labels
@@ -457,6 +544,17 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   `KeyboardDrawSpec::flashValue` in the same frame as its letter, and cleared after
   `FLASH_IDLE_MS` without taps. `I2cBusLock` raises the holder's priority during
   I2C transfers so taps still register during an e-ink refresh.
+  The text field (Figma "Rename file"): `KeyboardEntryActivity::kaftField()` holds the
+  geometry (48 design px box 32 below the header and 32 in from the sides, text 14 in,
+  40 px clear button 4 in from the top right) and both drawing (`drawKaftField`) and tap
+  hit testing (`kaftCursorFromPoint`) use it. The theme draws through `drawTextField`
+  (2 px ink border, radius 8), `drawTextFieldClear` (gray plate and `clear` icon) and
+  `drawKeyboardHint` (Allo Regular 14, secondary gray, centred in the 50 design px band
+  above the keys; shown on the English letter layer). The text is one line in Allo Medium
+  20 (`UI_KEY_FONT_ID`, Bold style), scrolled so the caret stays in view; the caret is 2 x 28.
+  Passwords keep the `[abc]` / `[***]` toggle inside the box at the right, with no clear
+  button. The old tips list is not drawn on Kaft; the button-user cursor hints sit under
+  the box. Other themes keep their underline field.
 - Settings cleanup: Settings no longer lists what the reader menu or control
   panel owns. The text settings, Reading orientation, Tap targets and Invert
   colors rows are hidden on the device (`showOnDevice` in
@@ -489,6 +587,38 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   opens the Library (no menu Home), and the reader menu is always the sheet
   (it needs a screen-sized buffer); a saved "Show reader menu: Off" now behaves
   as Tap. Kaft is only supported on the Metalio and, as an experiment, the X4 Pro.
+
+### Text selection, definitions and links (Figma "Reader: hold a word", "Dictionary: hold a word in a definition", "Links and footnotes")
+
+- Holding a word opens `ClipSelectionActivity`. With a theme that returns true from `hasSelectionToolbar()`
+  (Kaft) it draws the designed chrome through hooks on `BaseTheme`; other themes keep the old pop-up. The
+  hooks are implemented at the end of `kaft/KaftReaderMenu.cpp` (`KaftTheme::drawSelectionToolbar`,
+  `selectionToolbarTile`, `drawSelectionTeardrop`, `drawSelectionFill`).
+- Toolbar: a 131 px (portrait) / 122 px (landscape) bar of three tiles, 16 px padding, 8 px apart, the
+  reader menu's tile look (`kaftReaderTile`, now with an `enabled` flag: disabled tiles draw icon and label
+  in the tertiary gray). Tiles are always Look up, Add clipping, Add bookmark. Look up is disabled without a
+  dictionary or when more than one word is selected; in a definition only Look up works. A tap on a disabled
+  tile does nothing. The bar sits at the bottom, over the status bar; when the selection reaches down to it
+  the bar moves to the top, and the reader's status bar is drawn (`setStatusBar`). A tap in the bar's gaps
+  keeps the selection; a tap on the page outside the selection cancels, as before.
+- Handles are 40 px teardrops (`ClipSelectionActivity::handleRect`): the start handle above-left of the
+  first word, the end handle below-right of the last, the square corner touching the word. Handles and
+  toolbar hide while a handle is dragged.
+- Highlight: one fill per text row, the 30% overlay (`veilGray`, a gray frame; `wantsGrayFrame` is on unless
+  the page has pictures, which keep the dither). No outline on the button cursor (Figma "choosing a word with
+  buttons"). The reader's own clip highlight and "hold a highlight to remove it" are unchanged.
+- A definition keeps its header while a word is selected (`setHeader`, from `DictionaryDefinitionActivity`).
+- Links: `EpubReaderFootnoteSelectActivity` chooses a link on the page itself. In Kaft it follows Figma
+  "Dictionary: choosing a word with buttons": a flat highlight on the chosen link and no bar. A tap on a link
+  chooses it, a tap on the chosen link opens it, a tap elsewhere goes back. Confirm opens it too. The reader
+  menu's Navigation sheet has no Footnotes row (owner's call): links are chosen on the page.
+  String: `STR_ADD_CLIPPING`.
+
+- On the Metalio Plus, HTTPS memory goes to PSRAM (`useS31PsramForTls`,
+  `src/platform/S31TlsMemory.cpp`, called once in `setup()`). With it in
+  internal RAM, Wi-Fi had too little left to send, and the Plugin Hub failed
+  with a fetch error on a working connection.
+  It covers everything that uses wolfSSL, protected books included.
 
 ### Button mapping (Settings > Controls)
 
@@ -590,20 +720,118 @@ Sub-screens without a Figma frame (designed in the same language, for the owner 
   label/medium and on/off rows as toggles: Clock, Keyboard layouts, Button options. Long lists
   scroll, with the row that does not fit cut off at the bottom. A radio screen opens with the
   cursor on the current choice.
+- The Language list shows each language's English name as the row's value (a table in
+  `SettingsActivity.cpp`, not translated; none for English and Orangutan). A new language needs a row
+  there. Refresh frequency marks 15 pages "Default" (`openChoice`'s `defaultIndex`). Button options
+  rows wrap their description in full, up to six lines (`rowSubtitleLines`).
+- Languages whose own name Allo cannot draw sit at the bottom of the list under "Unsupported
+  languages", by English name, muted and not selectable. This follows Allo's coverage:
+  `scripts/gen_i18n.py` reads the cmap of `builtinFonts/allo/allo_ui.h` at build time and writes
+  `LANGUAGE_NAME_IN_UI_FONT`, so after an Allo update (`scripts/update_allo.py`) that adds the
+  letters, the language moves back by itself. With Allo 1.2.4: Arabic, Persian, Hebrew, Kazakh. The
+  language in use always stays in the main list, even if Allo cannot draw its name. A UI font chosen
+  from the card does not change the split.
 - OPDS server fields: the "For Calibre, add /opds to your URL" hint is the URL row's description.
   A Kaft row with a description draws its value (or toggle) on the title line and the description
   under both.
 - Flow screens share one layout (`src/components/StatusMessage.*`): the header, then a title
   (heading, 16 px SemiBold) and a body (15 px) centred in the free space, a progress bar under them
   while working, and a wide button at the bottom where the screen asks to confirm (Check for
-  updates: Update; Clear reading cache: Clear; SD card firmware update: Update). The button replaces
+  updates: Update; SD card firmware update: Update). The button replaces
   the old confirm popups; Back cancels (`statusConfirmInput`). Result screens still close on a tap anywhere or Back. Used by
-  `OtaUpdateActivity`, `ClearCacheActivity`, `SdFirmwareUpdateActivity`, `ClockSyncActivity` and
+  `OtaUpdateActivity`, `SdFirmwareUpdateActivity`, `ClockSyncActivity` and
   `KOReaderAuthActivity`.
+- Message screens (Figma "Error" frames, e.g. 484:33414): the same layout with a 96 px icon in the
+  tertiary gray above the title (18 SemiBold) and a line (14, secondary), centred under the header (or
+  the whole screen when there is no header) and, optionally, a bottom band: a 310 x 40 solid button 16
+  px from the sides and bottom (`drawStrongButton`, the black plate). The icon draws through
+  `drawEmptyState`, so the Library empty screens and these share one drawing; the icons are
+  `assets/kaft/icons/empty-*.svg` (sd-card, image, error = x in a circle, wifi, wifi-failed, lock, sync,
+  cloud, list, plugins, settings, crosspoint) and `BaseTheme::EmptyIcon`. API in
+  `src/components/StatusMessage.h`: `drawMessageScreen(renderer, icon, title, body, buttonLabel,
+  withHeader)`, or `drawStatusMessage(..., reserveBelow, icon)` for the flow screens, then
+  `statusConfirmInput` for the button. Without an icon (or off Kaft) the old heading-and-body layout
+  is used. The message area ends at the top of the button band (was 16 px higher before). Done so far:
+  No SD card (`FullScreenMessageActivity`, from `main.cpp`), Image that cannot be read
+  (`BmpViewerActivity`), Book that fails to open (`EpubReaderActivity::showBuildError`), SD card
+  firmware update failed, Check for updates: no update available / update failed.
+- Clear reading cache has no screen of its own: an action sheet over Settings (title, "All reading
+  progress will be lost", a Clear button with the trash icon), then the status line: "Clearing cache"
+  while it works, "Cache cleared" or "Couldn't clear cache" after (`SettingsActivity::confirmClearCache`,
+  `clearAllBookCaches` in `util/BookCacheUtils.cpp`).
+
+- Clock > Sync clock now (Figma comment on "Clock synced"): with Wi-Fi already up, Kaft draws no screen.
+  "Setting the clock" goes in the status row over the Clock screen while it syncs, then the screen
+  closes and the row shows "Clock synced" for 3 s (`ClockSyncActivity`, `quiet`). No Wi-Fi and a failed
+  sync stay message screens (wifi-failed and error icons). When Wi-Fi had to be joined first the sync
+  tears Wi-Fi down by restarting, so that path still shows the old full-screen result.
+- About (Figma "About, page 1"): the first row is the Kaft logo (`UIIcon::KaftMark`), "Kaft", the site
+  "maxvoltar.com/kaft" as the value and the description "A CrossPoint fork redesigned from scratch."
+  (`AboutActivity`, `STR_ABOUT_KAFT_DESC`). The other labels stay English on purpose.
 
 File browser rows (Figma "SD card", "Examples"): icons per kind in the secondary gray (folder, book
 for epub/xtc/txt/md, image, font for .ttf/.otf, any other file; `assets/kaft/icons/file-*.svg`) and
-the extension in label/medium. Other themes keep `UITheme::getFileIcon`.
+the extension in label/medium. Folder rows end in the 24 px Next triangle (`play.svg`) in
+icon/tertiary (`UIIcon::NextTertiary`, drawn from the same mask, no new art). This covers the
+Files tab and the firmware file picker, the only screens that browse folders. The picker looks like the
+Files tab (Figma comment on "SD card update: pick a file"): the folder's name in the header and the
+path as the breadcrumb bar at the bottom (`FileBrowserActivity::pathInBar` is no longer Books-only;
+other themes keep the "Select firmware file" title and the path line). Other themes keep
+`UITheme::getFileIcon`.
+
+### No XTC (owner's call)
+
+Kaft does not open or list `.xtc` / `.xtch` books. The Kaft envs (`x4pro`, `metalio_eink4_plus`, the
+simulator) set `-DKAFT_NO_XTC=1` in `platformio.ini` / `platformio.simulator.ini`; other envs are
+unchanged. With it `FsHelpers::hasXtcExtension` is an inline constexpr false (`lib/FsHelpers/FsHelpers.h`),
+so every XTC branch (reader dispatch in `ReaderActivity`, file browser and library listing, cover and
+thumb making, sleep-screen cover, book progress, cache clearing, library builder) is dead code the
+compiler drops, and nothing refers to `lib/Xtc`, `XtcReaderActivity` and
+`XtcReaderChapterSelectionActivity` any more, so the linker leaves them out (about 1,700 lines of
+source plus their vtables and strings). No upstream file is deleted. The XTC status bar setting is
+not in the shared settings list (`SettingsList.cpp`); an old saved value is ignored. A recent-books
+entry that is an XTC file is dropped like a deleted book (`RecentBooksStore::isMissing`). An .xtc
+file on the card is left alone and does not show in Files or the Library. Cache folders named `xtc_*`
+are still removed by Clear reading cache. Not measured here (no build): compare `pio run` sizes.
+
+### Sync, OPDS and plugins (Figma section "6 · Sync, OPDS & plugins", errors in "8 · Errors")
+
+- CrossPoint sign-in (`KOReaderAuthActivity`): success and account created use the CrossPoint icon,
+  failures the lock icon (`drawStatusMessage(..., icon)`). "Successfully authenticated" lost its "!".
+- Sync result in the reader (`KOReaderSyncActivity`): "No remote progress found" is a message screen with
+  the CrossPoint icon and an "Upload local progress" button (the button rect takes the tap, Confirm still
+  uploads); "Sync failed" uses the sync icon and shows the reason as the line.
+- OPDS servers (`OpdsServerListActivity`): the Kaft header has a "+" box (`BaseTheme::drawAddHeader`,
+  `KaftHeader.cpp`, plain plus from `icon_cc_plus`) instead of an "Add server" row. Servers have the cloud
+  icon; the two settings sit under a "Settings" heading, with the folder icon and a file icon, and show their
+  current choice as the row value. Other themes keep the old rows.
+- OPDS catalog (`OpdsBookBrowserActivity`): themed rows. Folders have the folder icon and a trailing
+  triangle; books have the book icon and the author. After a download the catalog reloads into this same list.
+- OPDS book page (`DetailsActivity::renderKaft`, when the spec shows a cover): cover 163 x 245, title,
+  author, a two-line excerpt, then Details (opens the full description in `DictionaryDefinitionActivity`)
+  and the download button. Availability and price lines are not drawn (the designer chose this page, 17 Dec).
+- Plugin details (`DetailsActivity::renderKaftFacts`, Figma 509:40128, no cover): the plugin's name in the
+  header, a list row per fact (`DetailsSpec::facts`: Author, Repository, Version), up to four lines of the
+  description, then the same Details and Install buttons.
+- Plugin sign-in (`PluginCatalogActivity::buildKaftAuthScreen`, Figma 509:40350): a 278 px QR, then the
+  address, the code and "Waiting for authorization...". Not signed in (509:40545, 509:40710): the lock message
+  screen "Not signed in yet", with a line saying to sign in on the web for web-only sign-in.
+- Downloading (catalog and plugin hub): the cloud icon above the title, the bar under the text
+  (`drawEmptyState` takes `reserveBelow` now, so `drawStatusMessage` keeps the bar's space with an icon too).
+- OPDS page arrows (`buildPaginationBar`, Kaft): the list pager of the reader's sheets (`drawRowPager`: divider,
+  chevrons, "Page x of y"); first and last page links are not shown.
+- USB drive (`UsbDriveActivity::drawKaftMessage`, Figma 509:39182, 509:39270, 509:39413): message screens with
+  the USB icon (`empty-usb.svg`, Figma usb 1:261), or the error icon when the drive fails. "USB drive
+  connected" has a third line (`drawEmptyState`'s `lead`: 15 px, ink) between the title and the body.
+- Control panel without Bluetooth: the two other tiles stretch to fill the row; they keep the height.
+- Catalog errors (`CatalogActivity::buildStatusScreen`): one message screen for all catalog states: icon from
+  `errorIconFor` (lock for credentials, cloud for feed and download failures, list for an empty catalog,
+  Wi-Fi failed, plugins for the plugin hub install), title "Error", the reason, and a Retry button. Only the
+  button retries now (a tap elsewhere does nothing). Retry after a failed OPDS download downloads the same
+  book again (`retryDownload`); after other failures it reloads the feed.
+- Plugins picker (`PluginCatalogActivity`): themed rows with the plugin icon and a trailing triangle on rows
+  that open something; "No plugins" is the plugins message screen without a button.
+- Plugin read-me and the full OPDS description use the shared text viewer, which already draws the Kaft header.
 
 ### Status line (waiting states, step 1)
 
@@ -674,6 +902,23 @@ patterns B and E).
 - Unused strings left in `english.yaml` (`STR_LOADING_POPUP`,
   `STR_BOOKMARK_ADDED`, ...) stay for CrossPoint merges; the generator reports
   them as unused.
+- Screens with no design of their own wait with an empty page and the message in the header's status
+  line: Wi-Fi scanning ("Finding Wi-Fi", `WifiSelectionActivity::updateStatusLine`), starting the hotspot
+  ("Starting hotspot", `CrossPointWebServerActivity::render`) and catalog loading (OPDS, plugin hub;
+  `CatalogActivity::syncStatusLine`, the state's message without its "...").
+- Catalog downloads (OPDS books, plugins, the plugin hub) use the firmware update's layout in Kaft:
+  "Downloading...", the item, a progress bar when the size is known, and Cancel in the bottom band
+  (`CatalogActivity::buildStatusScreen`; the tap is read in `onDownloadProgress`). "Plugin hub installed" and
+  a plugin's "Download complete" use the shared message screen with a Done button.
+- A plugin list's notice (e.g. the hub's "Community plugins" warning) is a page, not a sheet:
+  `ConfirmationActivity::showAsPage` draws a header and the message screen with the confirm button; Back
+  declines. Other confirmations keep the sheet.
+- Plugin catalog pages and the list picker use Kaft rows (`PluginCatalogActivity::rowIcon`,
+  `rowTrailingIcon`, `browseEntry`): folders get the folder icon and a triangle, items keep their
+  version or install status as the value.
+- The OPDS book page fills its cover box with the cover, cropped to shape, so small catalog thumbnails
+  are scaled up (`DetailsActivity::renderKaft`). "Delete server" in OPDS server settings asks first.
+- End of book in landscape drops the big mark (`EmptyIcon::None` in `drawEmptyState`).
 - A failed chapter build shows a Kaft status message screen
   (`drawStatusMessage`) instead of a pill.
 - `GfxRenderer::grayLevelsCurrent()` tells the status line whether the panel

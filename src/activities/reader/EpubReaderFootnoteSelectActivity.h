@@ -4,6 +4,7 @@
 #include <Epub/PageLink.h>
 #include <I18n.h>
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -13,8 +14,15 @@
 // reference gets a dotted background and outline without redrawing its text.
 // Direction buttons move between markers, Confirm jumps to that footnote,
 // Back returns to the reader.
+// A theme with a selection toolbar (Kaft) draws it like the text selection instead: the same flat
+// highlight on the chosen link and a bar of Previous link / Open / Next link tiles at the bottom (top
+// when the link is low on the page). A tap on a link chooses it; a tap elsewhere goes back.
 class EpubReaderFootnoteSelectActivity final : public Activity {
  public:
+  // The reader's status bar, drawn under the page when the toolbar sits at the top.
+  void setStatusBar(std::function<void()> draw) { drawStatusBar = std::move(draw); }
+  bool wantsGrayFrame() const override;
+
   explicit EpubReaderFootnoteSelectActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
                                             std::unique_ptr<Page> page, int marginLeft, int marginTop)
       : Activity("EpubReaderFootnoteSelect", renderer, mappedInput),
@@ -32,6 +40,9 @@ class EpubReaderFootnoteSelectActivity final : public Activity {
   void performJump();
   bool drawHighlightWithSnapshot();
   void drawHints() const;
+  bool themed() const;
+  void renderThemed();
+  void loopThemedTouch();
 
   std::unique_ptr<Page> page;
   const int marginLeft;
@@ -54,4 +65,5 @@ class EpubReaderFootnoteSelectActivity final : public Activity {
   int snapshotIdx = -1;
 
   unsigned long lastHorizontalMoveTime = 0;
+  std::function<void()> drawStatusBar;
 };

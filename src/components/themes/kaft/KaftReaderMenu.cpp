@@ -191,7 +191,8 @@ void kaftReaderVeil(const GfxRenderer& r, const int bottom) {
 
 void kaftReaderPaper(const GfxRenderer& r, const Rect& rc) { r.fillRect(rc.x, rc.y, rc.width, rc.height, false); }
 
-void kaftReaderTile(const GfxRenderer& r, const Rect& rc, const MaskArt* art, const char* label, const char* sub) {
+void kaftReaderTile(const GfxRenderer& r, const Rect& rc, const MaskArt* art, const char* label, const char* sub,
+                    const bool enabled) {
   const int radius = kaftReaderPx(r, PLATE_RADIUS);
   kaftPlate(r, rc, radius, true, true, false);
   const int textW = rc.width - 2 * kaftReaderPx(r, 8);
@@ -204,11 +205,12 @@ void kaftReaderTile(const GfxRenderer& r, const Rect& rc, const MaskArt* art, co
   const int gap = kaftReaderPx(r, 8);
   const int contentH = iconSize + gap + (labelLines.count + subCount) * lh;
   int y = rc.y + (rc.height - contentH) / 2;
-  if (art) icon(r, *art, Rect(rc.x, y, rc.width, iconSize), 0);
+  if (art) icon(r, *art, Rect(rc.x, y, rc.width, iconSize), enabled ? 0 : DISABLED_LEVEL);
   y += iconSize + gap;
   for (int i = 0; i < labelLines.count; ++i) {
     const char* line = labelLines.line[i];
-    r.drawText(TILE_FONT, rc.x + (rc.width - r.getTextWidth(TILE_FONT, line, BOLD)) / 2, y, line, true, BOLD);
+    levelText(r, TILE_FONT, rc.x + (rc.width - r.getTextWidth(TILE_FONT, line, BOLD)) / 2, y, line,
+              enabled ? 0 : DISABLED_LEVEL, BOLD);
     y += lh;
   }
   if (hasSub) {
@@ -443,20 +445,33 @@ void kaftReaderRadioRow(const GfxRenderer& r, const Rect& rc, const char* label,
   if (divider) kaftGrayFill(r, rc.x, rc.y + body, rc.width, line, DIVIDER_LEVEL);
 }
 
-// Chevron targets: the 24 px icon with the row's 16 px padding on both sides.
-Rect kaftReaderPagerPrevRect(const GfxRenderer& r, const Rect& pager) {
-  return Rect(pager.x, pager.y, kaftReaderPx(r, 2 * PAD + 24), pager.height);
+namespace {
+// Chevron targets: the 24 px icon with the row's 16 px padding on both sides;
+// compact, a 40 px button like the back chevron.
+int pagerTargetWidth(const GfxRenderer& r, const bool compact) { return kaftReaderPx(r, compact ? 40 : 2 * PAD + 24); }
+}  // namespace
+
+Rect kaftReaderPagerPrevRect(const GfxRenderer& r, const Rect& pager, const bool compact) {
+  return Rect(pager.x, pager.y, pagerTargetWidth(r, compact), pager.height);
 }
 
-Rect kaftReaderPagerNextRect(const GfxRenderer& r, const Rect& pager) {
-  const int w = kaftReaderPx(r, 2 * PAD + 24);
+Rect kaftReaderPagerNextRect(const GfxRenderer& r, const Rect& pager, const bool compact) {
+  const int w = pagerTargetWidth(r, compact);
   return Rect(pager.x + pager.width - w, pager.y, w, pager.height);
 }
 
+// The title row's own spacing: 8 px to the edge, as left of the back button, and
+// 4 px between a button and its text, as between the back button and the title.
+Rect kaftReaderCompactPagerRect(const GfxRenderer& r, const Rect& header, const char* text) {
+  const int h = kaftReaderBackRect(r, header).height;
+  const int w = 2 * (pagerTargetWidth(r, true) + kaftReaderPx(r, 4)) + r.getTextWidth(LABEL_FONT, text, BOLD);
+  return Rect(header.x + header.width - kaftReaderPx(r, 8) - w, header.y, w, h);
+}
+
 void kaftReaderPager(const GfxRenderer& r, const Rect& rc, const char* text, const bool prevEnabled,
-                     const bool nextEnabled) {
-  const Rect prev = kaftReaderPagerPrevRect(r, rc);
-  const Rect next = kaftReaderPagerNextRect(r, rc);
+                     const bool nextEnabled, const bool compact) {
+  const Rect prev = kaftReaderPagerPrevRect(r, rc, compact);
+  const Rect next = kaftReaderPagerNextRect(r, rc, compact);
   // Enabled chevron in ink; the end of the run is light gray.
   icon(r, icon_k_chevronLeft, prev, prevEnabled ? 0 : DISABLED_LEVEL);
   icon(r, icon_k_chevronRight, next, nextEnabled ? 0 : DISABLED_LEVEL);
@@ -580,4 +595,97 @@ void kaftReaderKeypad(const GfxRenderer& r, const Rect& panel, const bool delete
 void kaftReaderFocus(const GfxRenderer& r, const Rect& rc) {
   r.drawRoundedRect(rc.x, rc.y, rc.width, rc.height, std::max(1, kaftReaderPx(r, 2)), kaftReaderPx(r, PLATE_RADIUS),
                     true);
+}
+
+// ---- Selection chrome (Figma "Reader: hold a word", 342x608 design px) ----
+// A bar at the bottom or top of the screen: 1 px rule on the page side, 16 px padding, a row of tiles 8 px
+// apart (98 tall in portrait, 89 in landscape, as the frames show). Handles are 40 px teardrops whose
+// square corner touches the word. The highlight is the 30% overlay (veilGray) in gray frames.
+namespace {
+constexpr int BAR_PAD = 16;
+constexpr int BAR_GAP = 8;
+constexpr int BAR_TILE_PORTRAIT = 98;
+constexpr int BAR_TILE_LANDSCAPE = 89;
+constexpr int HANDLE_PX = 40;
+
+int barTileHeight(const GfxRenderer& r) {
+  return kaftReaderPx(r, r.getScreenWidth() > r.getScreenHeight() ? BAR_TILE_LANDSCAPE : BAR_TILE_PORTRAIT);
+}
+
+const MaskArt* selectionArt(const BaseTheme::SelectionIcon kind) {
+  switch (kind) {
+    case BaseTheme::SelectionIcon::Lookup:
+      return &icon_k_book;
+    case BaseTheme::SelectionIcon::Clip:
+      return &icon_k_clippings;
+    case BaseTheme::SelectionIcon::Bookmark:
+      return &icon_k_bookmarks;
+    case BaseTheme::SelectionIcon::Previous:
+      return &icon_k_arrowLeft;
+    case BaseTheme::SelectionIcon::Next:
+      return &icon_k_arrowRight;
+    case BaseTheme::SelectionIcon::None:
+      break;
+  }
+  return nullptr;
+}
+
+Rect selectionBar(const GfxRenderer& r, const bool atTop) {
+  int top, right, bottom, left;
+  r.getOrientedViewableTRBL(&top, &right, &bottom, &left);
+  const int height = kaftReaderPx(r, BAR_PAD) * 2 + barTileHeight(r) + std::max(1, kaftReaderPx(r, 1));
+  const int y = atTop ? top : r.getScreenHeight() - bottom - height;
+  return Rect(left, y, r.getScreenWidth() - left - right, height);
+}
+}  // namespace
+
+int KaftTheme::selectionToolbarHeight(const GfxRenderer& r) const { return selectionBar(r, true).height; }
+
+Rect KaftTheme::selectionToolbarTile(const GfxRenderer& r, const bool atTop, const int index, const int count) const {
+  const Rect bar = selectionBar(r, atTop);
+  const int pad = kaftReaderPx(r, BAR_PAD);
+  const int gap = kaftReaderPx(r, BAR_GAP);
+  const int rule = std::max(1, kaftReaderPx(r, 1));
+  const int n = std::max(1, count);
+  const int width = (bar.width - 2 * pad - (n - 1) * gap) / n;
+  // The rule is on the page side: the top edge of a bottom bar, the bottom edge of a top bar.
+  const int y = bar.y + pad + (atTop ? 0 : rule);
+  return Rect(bar.x + pad + index * (width + gap), y, width, barTileHeight(r));
+}
+
+void KaftTheme::drawSelectionToolbar(const GfxRenderer& r, const bool atTop, const SelectionTool* tools,
+                                     const int count) const {
+  const Rect bar = selectionBar(r, atTop);
+  const int rule = std::max(1, kaftReaderPx(r, 1));
+  // Paper through the bezel below a bottom bar too, so no page text shows under it.
+  const int paperBottom = atTop ? bar.y + bar.height : r.getScreenHeight();
+  kaftReaderPaper(r, Rect(0, atTop ? 0 : bar.y, r.getScreenWidth(), paperBottom - (atTop ? 0 : bar.y)));
+  kaftReaderRule(r, Rect(bar.x, atTop ? bar.y + bar.height - rule : bar.y, bar.width, rule));
+  for (int i = 0; i < count; ++i) {
+    kaftReaderTile(r, selectionToolbarTile(r, atTop, i, count), selectionArt(tools[i].icon), tools[i].label, nullptr,
+                   tools[i].enabled);
+  }
+}
+
+int KaftTheme::selectionHandleSize(const GfxRenderer& r) const { return kaftReaderPx(r, HANDLE_PX); }
+
+void KaftTheme::drawSelectionTeardrop(const GfxRenderer& r, const Rect rect, const bool above,
+                                      const bool leftOfWord) const {
+  // The square corner is the one touching the word: bottom-right for a start handle at the word's left,
+  // top-left for an end handle at its right, mirrored for the other side.
+  const bool squareTop = !above;
+  const bool squareLeft = !leftOfWord;
+  r.fillRoundedRect(rect.x, rect.y, rect.width, rect.height, rect.width / 2, !(squareTop && squareLeft),
+                    !(squareTop && !squareLeft), !(!squareTop && squareLeft), !(!squareTop && !squareLeft),
+                    Color::Black);
+}
+
+void KaftTheme::drawSelectionFill(const GfxRenderer& r, const Rect rect) const {
+#if CROSSPOINT_GRAY_UI
+  if (r.isGrayFrame()) {
+    r.veilGray(rect.x, rect.y, rect.width, rect.height, 300);
+    return;
+  }
+#endif
+  BaseTheme::drawSelectionFill(r, rect);
 }

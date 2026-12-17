@@ -60,6 +60,7 @@ class FrontlightPanelActivity final : public Activity, private UiAppHost {
   void buildPanelScreen(UiScreen& screen);
   void buildThemedPanel(UiScreen& screen);
   BaseTheme::ControlCenterSpec controlCenterSpec() const;
+  bool warmthFollowsSchedule() const;
   // One slider row: a caption line (name + live percentage) above
   // [-] [draggable 1-bit capsule] [+], plus a lamp on/off button after the +
   // when showToggle is set (the brightness row).

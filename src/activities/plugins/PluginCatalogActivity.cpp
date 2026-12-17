@@ -27,11 +27,16 @@
 #include "CrossPointSettings.h"
 #include "HapticFeedback.h"
 #include "MappedInputManager.h"
+#include "UiFontIds.h"
 #include "activities/reader/DictionaryDefinitionActivity.h"  // plain-text README viewer
 #include "activities/settings/PluginHubInstallActivity.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "activities/util/DetailsActivity.h"
 #include "components/CatalogScreens.h"
+#include "components/KaftShade.h"
+#include "components/MaskIcon.h"
+#include "components/StatusMessage.h"
+#include "components/ThemedRowList.h"
 #include "components/UITheme.h"
 #include "network/HttpDownloader.h"
 #include "network/ProtectedPaths.h"
@@ -44,6 +49,7 @@
 #include "util/QrUtils.h"
 #include "util/StringUtils.h"
 #include "util/UrlUtils.h"
+#include "fontIds.h"
 
 namespace fui = freeink::ui;
 
@@ -741,6 +747,8 @@ void PluginCatalogActivity::openList(const int index) {
     if (manifest.browseLists.size() == 1) exitCatalog();
     return;
   }
+  // A plugin's notice is text to read before going on: a page, not a sheet.
+  confirmation->showAsPage(tr(STR_PLUGINS), BaseTheme::EmptyIcon::Plugins);
   startActivityForResult(std::move(confirmation), [this, index](const ActivityResult& result) {
     if (result.isCancelled) {
       if (manifest.browseLists.size() == 1) exitCatalog();
@@ -787,6 +795,8 @@ void PluginCatalogActivity::startBrowse() {
     }
   }
   if (needsListIndex) {
+    // This fetch blocks: replace the Wi-Fi or error screen first, so the wait (or a Retry) shows.
+    beginLoading();
     int status = 0;
     if (!loadBrowseListIndex(status)) {
       if (status == 401 || status == 403) {
@@ -1610,6 +1620,7 @@ void PluginCatalogActivity::onBackButton() {
     if (rootMode) {
       onGoHome();  // home launch replaced the home screen (root)
     } else {
+      exitToSettings = true;
       finish();  // Settings launch pushed us
     }
     return;
@@ -1820,6 +1831,13 @@ void PluginCatalogActivity::showItemDetails(const int itemIndex) {
   if (!item.version.empty()) addFact(std::string(tr(STR_VERSION)) + " " + item.version);
   addFact(item.status);
 
+  // Kaft: label and value rows (Figma "Plugin details").
+  if (!details.author.empty()) spec.facts.emplace_back(tr(STR_AUTHOR), details.author);
+  if (!details.repository.empty()) spec.facts.emplace_back(tr(STR_REPOSITORY), details.repository);
+  std::string version = item.version;
+  if (!item.status.empty()) version += version.empty() ? item.status : " \xC2\xB7 " + item.status;
+  if (!version.empty()) spec.facts.emplace_back(tr(STR_VERSION), std::move(version));
+
   const bool updateAvailable = item.status == tr(STR_UPDATE_AVAILABLE);
   spec.actionLabel = updateAvailable ? tr(STR_UPDATE) : (manifest.tracksInstalls() ? tr(STR_INSTALL) : tr(STR_FETCH));
 
@@ -1902,9 +1920,21 @@ void PluginCatalogActivity::buildScreen(UiScreen& screen) {
       buildAuthScreen(screen);
       return;
     case State::DONE:
+      if (UITheme::getInstance().isKaft()) {
+        // Any tap, Confirm or Back goes back to the list (handleCustomInput).
+        drawMessageScreen(renderer, MessageIcon::Plugins, tr(STR_DOWNLOAD_COMPLETE), statusMessage.c_str(),
+                          tr(STR_DONE), true);
+        return;
+      }
       catalogCenteredBlock(screen, {{tr(STR_DOWNLOAD_COMPLETE), true}, {statusMessage.c_str()}});
       return;
     case State::NO_TOKEN:
+      if (UITheme::getInstance().isKaft()) {
+        // Figma 509:40545 / 509:40710: a lock and "Not signed in yet"; web-only sign-in says where.
+        drawMessageScreen(renderer, MessageIcon::Lock, tr(STR_PLUGIN_SIGN_IN_HINT),
+                          manifest.hasDeviceCode() ? nullptr : tr(STR_PLUGIN_NOT_SIGNED_IN_BODY), nullptr, true);
+        return;
+      }
       catalogCenteredBlock(screen,
                            {{manifest.hasDeviceCode() ? tr(STR_PLUGIN_SIGN_IN_HINT) : tr(STR_PLUGIN_NOT_SIGNED_IN)}});
       return;
@@ -1916,6 +1946,10 @@ void PluginCatalogActivity::buildScreen(UiScreen& screen) {
 // Device-code sign-in: verification URL (text + QR) and the user code. The QR
 // bitmap itself is painted by drawFooter() into the rect measured here.
 void PluginCatalogActivity::buildAuthScreen(UiScreen& screen) {
+  if (UITheme::getInstance().isKaft()) {
+    buildKaftAuthScreen();
+    return;
+  }
   fui::TextStyle centered = screen.theme().bodyText;
   centered.align = fui::TextAlign::Center;
   fui::TextStyle code = screen.theme().titleText;
@@ -1934,6 +1968,37 @@ void PluginCatalogActivity::buildAuthScreen(UiScreen& screen) {
   screen.target().text(screen.takeTop(lh), tr(STR_PLUGIN_AUTH_WAITING), centered);
 }
 
+// Figma "Sign-in sample" (509:40350): a 278 px QR, 24 px, then the address (15 px), the code (18 px
+// SemiBold) and "Waiting for authorization..." (14 px, secondary), 4 px apart, centred as one block.
+void PluginCatalogActivity::buildKaftAuthScreen() {
+  const auto D = [this](const int px) { return designToLogical(renderer, px); };
+  const Rect area = statusMessageArea(renderer, false, true);
+  const int textW = std::min(D(278), area.width);
+  const int qr = textW;
+  const int blockH = qr + D(24) + D(20) + D(4) + D(24) + D(4) + D(18);
+  int y = area.y + std::max(0, (area.height - blockH) / 2);
+  authQrRect = fui::Rect{static_cast<int16_t>(area.x + (area.width - qr) / 2), static_cast<int16_t>(y),
+                         static_cast<int16_t>(qr), static_cast<int16_t>(qr)};
+  y += qr + D(24);
+  const auto centred = [&](const int fontId, const int lineH, const char* text, const EpdFontFamily::Style style,
+                           const bool gray) {
+    const std::string shown = renderer.truncatedText(fontId, text, textW, style);
+    const int w = renderer.getTextWidth(fontId, shown.c_str(), style);
+    const int x = area.x + (area.width - w) / 2;
+    const int ty = y + (lineH - renderer.getLineHeight(fontId)) / 2;
+    renderer.drawText(fontId, x, ty, shown.c_str(), true, style);
+#if CROSSPOINT_GRAY_UI
+    if (gray) renderer.tintGray(x, ty, w, renderer.getLineHeight(fontId), KaftShade::SECONDARY);
+#else
+    (void)gray;
+#endif
+    y += lineH + D(4);
+  };
+  centred(UI_10_FONT_ID, D(20), authVerifyUrl.c_str(), EpdFontFamily::REGULAR, false);
+  centred(UI_12_FONT_ID, D(24), authUserCode.c_str(), EpdFontFamily::BOLD, false);
+  centred(UI_SMALL_FONT_ID, D(18), tr(STR_PLUGIN_AUTH_WAITING), EpdFontFamily::REGULAR, true);
+}
+
 std::string PluginCatalogActivity::browsingHeaderLabel() const {
   std::string label = catalogTitle;
   if (searchActive) {
@@ -1950,12 +2015,60 @@ std::string PluginCatalogActivity::browsingHeaderLabel() const {
   return label;
 }
 
+// The hub row and catalog plugins open a screen; web-only and background plugins open their README when
+// they have one.
+bool PluginCatalogActivity::pickerRowOpens(const int index) const {
+  if (state != State::PLUGIN_PICKER) return false;
+  const int prefixRows = showPluginHubInstallRow ? 1 : 0;
+  if (index < prefixRows) return index >= 0;
+  const size_t i = static_cast<size_t>(index - prefixRows);
+  if (i >= installedPlugins.size()) return false;
+  const PluginRef& plugin = installedPlugins[i];
+  return plugin.deviceKind == PluginLocations::DeviceKind::Catalog || !plugin.readmePath.empty();
+}
+
+// Catalog page rows: an optional "Previous page" row, the items, an optional "Next page" row.
+// Returns the item for `index`, or nullptr for a pager row.
+const PluginCatalogActivity::Item* PluginCatalogActivity::browseEntry(const int index) const {
+  const int i = index - (prevRowVisible() ? 1 : 0);
+  return i >= 0 && i < static_cast<int>(items.size()) ? &items[i] : nullptr;
+}
+
+UIIcon PluginCatalogActivity::rowIcon(const int index) const {
+  if (state == State::BROWSING && GUI.hasRowList()) {
+    const Item* entry = browseEntry(index);
+    return entry && entry->isDir ? UIIcon::FileFolder : UIIcon::None;
+  }
+  if (state != State::PLUGIN_PICKER || !GUI.hasRowList()) return UIIcon::None;
+  const int prefixRows = showPluginHubInstallRow ? 1 : 0;
+  return index < prefixRows ? UIIcon::None : UIIcon::SettingsPlugins;
+}
+
+UIIcon PluginCatalogActivity::rowTrailingIcon(const int index) const {
+  if (!GUI.hasRowList()) return UIIcon::None;
+  if (state == State::LIST_PICKER) return UIIcon::NextTertiary;
+  if (state == State::BROWSING) {
+    // Folders and "Next page" lead on; items open their own page and keep their status as the value.
+    const Item* entry = browseEntry(index);
+    const bool next = !entry && nextRowVisible() && index == static_cast<int>(rowItems.size()) - 1;
+    return (entry && entry->isDir) || next ? UIIcon::NextTertiary : UIIcon::None;
+  }
+  return pickerRowOpens(index) ? UIIcon::NextTertiary : UIIcon::None;
+}
+
 void PluginCatalogActivity::buildBrowsingScreen(UiScreen& screen) {
   if (rowsDirty) {
     rebuildRowItems();
     rowsDirty = false;
   }
 
+  if (rowItems.empty() && GUI.hasRowList()) {
+    // Figma "No plugins": the message screen under the header, no button.
+    const bool picker = state == State::PLUGIN_PICKER;
+    drawMessageScreen(renderer, picker ? MessageIcon::Plugins : MessageIcon::List, tr(STR_ERROR_TITLE),
+                      picker ? tr(STR_NO_PLUGINS_INSTALLED) : tr(STR_NO_ENTRIES), nullptr, true);
+    return;
+  }
   if (rowItems.empty()) {
     screen.centeredText(state == State::PLUGIN_PICKER ? tr(STR_NO_PLUGINS_INSTALLED) : tr(STR_NO_ENTRIES),
                         screen.theme().bodyText);
@@ -1979,6 +2092,15 @@ void PluginCatalogActivity::buildBrowsingScreen(UiScreen& screen) {
     props.subtitleText = screen.theme().smallText;
     props.subtitleText.maxLines = 3;
   }
+  // Kaft rows for the installed plugins, the list picker and catalog pages (Figma "Plugins").
+  const bool themedState = state == State::PLUGIN_PICKER || state == State::LIST_PICKER ||
+                           (state == State::BROWSING && !manifest.isXmlList());
+  if (themedState && prepareThemedRows(props)) {
+    setThemedListMargins(renderer, screen);
+    syncListViewport(screen, props);
+    drawRows(screen, props, true);
+    return;
+  }
   syncListViewport(screen, props);
   if (state == State::PLUGIN_PICKER) {
     fitPluginSubtitleToViewport(screen.target(), screen.body().height, props);
@@ -2001,7 +2123,9 @@ void PluginCatalogActivity::rebuildRowItems() {
     rowItems.push_back(row);
   };
   if (state == State::PLUGIN_PICKER) {
-    if (showPluginHubInstallRow) addRow(tr(STR_PLUGIN_HUB), tr(STR_PLUGIN_HUB_DESCRIPTION), ">");
+    // Kaft draws the trailing triangle itself (rowTrailingIcon), so it gets no ">" value.
+    const char* const chevron = GUI.hasRowList() ? nullptr : ">";
+    if (showPluginHubInstallRow) addRow(tr(STR_PLUGIN_HUB), tr(STR_PLUGIN_HUB_DESCRIPTION), chevron);
     for (const auto& plugin : installedPlugins) {
       //   None       -> web-only hint; chevron only with a readme
       //   Catalog    -> browsable, own description, chevron
@@ -2009,24 +2133,27 @@ void PluginCatalogActivity::rebuildRowItems() {
       const char* subtitle = plugin.description.empty() ? nullptr : plugin.description.c_str();
       switch (plugin.deviceKind) {
         case PluginLocations::DeviceKind::None:
-          addRow(plugin.title.c_str(), tr(STR_PLUGIN_WEB_ONLY), plugin.readmePath.empty() ? nullptr : ">");
+          addRow(plugin.title.c_str(), tr(STR_PLUGIN_WEB_ONLY), plugin.readmePath.empty() ? nullptr : chevron);
           break;
         case PluginLocations::DeviceKind::Catalog:
-          addRow(plugin.title.c_str(), subtitle, ">");
+          addRow(plugin.title.c_str(), subtitle, chevron);
           break;
         case PluginLocations::DeviceKind::Background:
-          addRow(plugin.title.c_str(), subtitle, plugin.readmePath.empty() ? nullptr : ">");
+          addRow(plugin.title.c_str(), subtitle, plugin.readmePath.empty() ? nullptr : chevron);
           break;
       }
     }
   } else if (state == State::LIST_PICKER) {
     for (const auto& list : manifest.browseLists) addRow(list.title.c_str());
   } else {
-    if (prevRowVisible()) addRow(tr(STR_PREV_PAGE), nullptr, "<");
+    // Kaft draws the folder and next-page triangles itself (rowTrailingIcon).
+    const bool kaft = GUI.hasRowList();
+    if (prevRowVisible()) addRow(tr(STR_PREV_PAGE), nullptr, kaft ? nullptr : "<");
     for (const auto& entry : items) {
-      addRow(entry.title.c_str(), entry.author.c_str(), entry.isDir ? ">" : entry.status.c_str());
+      addRow(entry.title.c_str(), entry.author.c_str(),
+             entry.isDir ? (kaft ? nullptr : ">") : entry.status.c_str());
     }
-    if (nextRowVisible()) addRow(tr(STR_NEXT_PAGE), nullptr, ">");
+    if (nextRowVisible()) addRow(tr(STR_NEXT_PAGE), nullptr, kaft ? nullptr : ">");
   }
 }
 

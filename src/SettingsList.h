@@ -89,14 +89,15 @@ inline SettingInfo buildFontFamilySetting(const SdCardFontRegistry* registry) {
 inline SettingInfo buildFontSizeSetting(const SdCardFontRegistry* registry) {
   // Captured by copy so the indexes keep matching the option labels built here,
   // even if the family changes later.
-  const std::vector<uint8_t> sizes = readerFontPointSizes(registry, SETTINGS.sdFontFamilyName);
+  // The reader's size sheet steps: on Kaft, one per real point.
+  const std::vector<uint8_t> sizes = readerSizeSteps(readerFontPointSizes(registry, SETTINGS.sdFontFamilyName));
 
   // "pt" is deliberately not translated — see the matching note in
   // the reader menu's size sheet.
   std::vector<std::string> labels;
   labels.reserve(sizes.size());
   for (const uint8_t pt : sizes) {
-    labels.push_back(std::to_string(pt) + " pt");
+    labels.push_back(std::to_string(readerSizeLabel(pt)) + " pt");
   }
 
   SettingInfo s;
@@ -108,11 +109,7 @@ inline SettingInfo buildFontSizeSetting(const SdCardFontRegistry* registry) {
   s.inTextSettings = true;  // matches the static font-size entry it replaces
 
   s.valueGetter = [sizes]() -> uint8_t {
-    const uint8_t pt = snapToNearestPointSize(sizes, SETTINGS.fontPointSize);
-    for (int i = 0; i < static_cast<int>(sizes.size()); i++) {
-      if (sizes[i] == pt) return static_cast<uint8_t>(i);
-    }
-    return 0;
+    return static_cast<uint8_t>(readerSizeStepIndex(sizes, SETTINGS.fontPointSize));
   };
 
   s.valueSetter = [sizes](uint8_t v) {

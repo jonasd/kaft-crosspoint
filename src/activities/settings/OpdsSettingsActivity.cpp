@@ -4,9 +4,11 @@
 #include <HttpHeader.h>
 #include <I18n.h>
 #include <Logging.h>
+#include <Memory.h>
 
 #include "MappedInputManager.h"
 #include "OpdsServerStore.h"
+#include "activities/util/ConfirmationActivity.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/ThemedRowList.h"
 #include "components/StatusLine.h"
@@ -171,14 +173,23 @@ void OpdsSettingsActivity::handleSelection(const int selected) {
         std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, I18N.get(label), prefill, 160, InputType::Text),
         handler);
   } else if (selected == BASE_ITEMS && !isNewServer) {
-    // Delete flow is only available for existing servers.
-    if (!OPDS_STORE.removeServer(static_cast<size_t>(serverIndex))) {
-      LOG_ERR("OPS", "Failed to remove OPDS server at index %d", serverIndex);
-      statusline::set(tr(STR_ERROR_GENERAL_FAILURE), statusline::Tone::Note, statusline::NOTE_MS);
-      requestUpdate();
+    // Delete flow is only available for existing servers, and asks first, as other deletes do.
+    auto confirmation = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, tr(STR_DELETE_SERVER),
+                                                                editServer.name, "", tr(STR_DELETE));
+    if (!confirmation) {
+      LOG_ERR("OPS", "OOM: delete server confirmation");
       return;
     }
-    finish();
+    startActivityForResult(std::move(confirmation), [this](const ActivityResult& result) {
+      if (result.isCancelled) return;
+      if (!OPDS_STORE.removeServer(static_cast<size_t>(serverIndex))) {
+        LOG_ERR("OPS", "Failed to remove OPDS server at index %d", serverIndex);
+        statusline::set(tr(STR_ERROR_GENERAL_FAILURE), statusline::Tone::Note, statusline::NOTE_MS);
+        requestUpdate();
+        return;
+      }
+      finish();
+    });
   }
 }
 

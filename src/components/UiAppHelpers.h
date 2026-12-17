@@ -94,6 +94,8 @@ inline freeink::ui::BitmapRef listIconFor(const UIIcon icon, const int size = 24
       case UIIcon::Image:
         return freeink::ui::bitmapFromIcon(icon_image_32);
       case UIIcon::Book:
+      case UIIcon::Globe:
+      case UIIcon::Cloud:
         return freeink::ui::bitmapFromIcon(icon_book_32);
       case UIIcon::File:
         return freeink::ui::bitmapFromIcon(icon_file_32);
@@ -123,6 +125,8 @@ inline freeink::ui::BitmapRef listIconFor(const UIIcon icon, const int size = 24
     case UIIcon::Image:
       return freeink::ui::bitmapFromIcon(icon_image_24);
     case UIIcon::Book:
+    case UIIcon::Globe:
+    case UIIcon::Cloud:
       return freeink::ui::bitmapFromIcon(icon_book_24);
     case UIIcon::File:
       return freeink::ui::bitmapFromIcon(icon_file_24);

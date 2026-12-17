@@ -449,6 +449,55 @@ def compute_character_set(translations: Dict[str, List[str]], lang_index: int) -
 # ---------------------------------------------------------------------------
 
 
+def read_ui_font_codepoints(header_path: Path) -> Optional[Set[int]]:
+    """Code points in the cmap of the bundled UI font (Allo, a C byte array).
+
+    None when the font header is not there.
+    """
+    if not header_path.is_file():
+        print(f"  WARNING: {header_path} not found: every language is listed as supported")
+        return None
+    source = header_path.read_text(encoding="utf-8")
+    array = source[source.index("ALLO_UI_TTF[] = {") :]
+    font = bytes(int(b, 16) for b in re.findall(r"0x([0-9a-fA-F]{2})", array))
+    size = re.search(r"ALLO_UI_TTF_SIZE = (\d+)", source)
+    if not size or len(font) != int(size.group(1)):
+        raise ValueError(f"{header_path}: font array does not match ALLO_UI_TTF_SIZE")
+
+    def u16(offset: int) -> int:
+        return int.from_bytes(font[offset : offset + 2], "big")
+
+    def u32(offset: int) -> int:
+        return int.from_bytes(font[offset : offset + 4], "big")
+
+    tables = {font[12 + 16 * i : 16 + 16 * i]: u32(20 + 16 * i) for i in range(u16(4))}
+    cmap = tables[b"cmap"]
+    codepoints: Set[int] = set()
+    for i in range(u16(cmap + 2)):
+        sub = cmap + u32(cmap + 8 + 8 * i)
+        if u16(sub) == 4:
+            segments = u16(sub + 6) // 2
+            ends = sub + 14
+            starts = ends + 2 * segments + 2
+            deltas = starts + 2 * segments
+            ranges = deltas + 2 * segments
+            for s in range(segments):
+                delta, range_offset = u16(deltas + 2 * s), u16(ranges + 2 * s)
+                for cp in range(u16(starts + 2 * s), u16(ends + 2 * s) + 1):
+                    if range_offset:
+                        glyph = u16(ranges + 2 * s + range_offset + 2 * (cp - u16(starts + 2 * s)))
+                        glyph = (glyph + delta) & 0xFFFF if glyph else 0
+                    else:
+                        glyph = (cp + delta) & 0xFFFF
+                    if glyph and cp != 0xFFFF:
+                        codepoints.add(cp)
+        elif u16(sub) == 12:
+            for g in range(u32(sub + 12)):
+                group = sub + 16 + 12 * g
+                codepoints.update(range(u32(group), u32(group + 4) + 1))
+    return codepoints
+
+
 def generate_keys_header(
     languages: List[str],
     language_names: List[str],
@@ -457,6 +506,7 @@ def generate_keys_header(
     output_path: str,
     verbose: bool = False,
     builtin: Optional[Set[str]] = None,
+    ui_font_codepoints: Optional[Set[int]] = None,
 ) -> None:
     """Generate I18nKeys.h.
 
@@ -572,6 +622,17 @@ def generate_keys_header(
         f"static_assert(sizeof(SORTED_LANGUAGE_INDICES) / sizeof(SORTED_LANGUAGE_INDICES[0]) {size_check} getLanguageCount(),"
     )
     lines.append('              "SORTED_LANGUAGE_INDICES size mismatch");')
+    lines.append("")
+
+    drawable = [
+        ui_font_codepoints is None or all(ord(c) in ui_font_codepoints for c in name)
+        for name in language_names
+    ]
+    lines.append("// Whether the bundled UI font (Allo) has every letter of the language's own name,")
+    lines.append("// indexed by Language. Not in it: " + (", ".join(c for c, ok in zip(languages, drawable) if not ok) or "none"))
+    lines.append("constexpr bool LANGUAGE_NAME_IN_UI_FONT[] = {")
+    lines.extend(f"    {'true' if ok else 'false'},  // {code}" for code, ok in zip(languages, drawable))
+    lines.append("};")
     lines.append("")
 
     # V1 language.bin migration table -- frozen enum order from commit 2f969a9.
@@ -986,6 +1047,9 @@ def main(
             str(out / "I18nKeys.h"),
             verbose,
             builtin,
+            read_ui_font_codepoints(
+                Path(translations_dir).resolve().parent.parent / "EpdFont" / "builtinFonts" / "allo" / "allo_ui.h"
+            ),
         )
         generate_strings_header(
             languages, str(out / "I18nStrings.h"), verbose, builtin

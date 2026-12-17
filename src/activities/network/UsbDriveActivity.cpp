@@ -7,6 +7,7 @@
 #include "MappedInputManager.h"
 #include "SdCardFontSystem.h"
 #include "SilentRestart.h"
+#include "components/StatusMessage.h"
 #include "components/UITheme.h"
 
 namespace fui = freeink::ui;
@@ -115,7 +116,11 @@ void UsbDriveActivity::render(RenderLock&&) {
   const int pageWidth = renderer.getScreenWidth();
   GUI.drawHeader(renderer, Rect{0, metrics.topPadding, pageWidth, metrics.headerHeight}, tr(STR_USB_DRIVE));
 
-  renderUi();
+  if (UITheme::getInstance().isKaft()) {
+    drawKaftMessage();
+  } else {
+    renderUi();
+  }
 
   if (state == State::WaitingForHost || startFailed) {
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
@@ -126,6 +131,41 @@ void UsbDriveActivity::render(RenderLock&&) {
   // A half refresh did not finish while the host held the drive.
   const bool connected = !preparing && !startFailed && state == State::Connected;
   renderer.displayBuffer(connected ? HalDisplay::FULL_REFRESH : HalDisplay::FAST_REFRESH);
+}
+
+// Figma "USB drive" (509:39182, 509:39270, 509:39413): the message layout under the header, with
+// the USB icon, or the error icon when the drive failed.
+void UsbDriveActivity::drawKaftMessage() const {
+  MessageIcon icon = MessageIcon::Usb;
+  const char* title = nullptr;
+  const char* lead = nullptr;
+  const char* body = nullptr;
+  if (preparing) {
+    title = tr(STR_USB_DRIVE_PREPARING_TITLE);
+    body = tr(STR_USB_DRIVE_EJECT_HINT);
+  } else {
+    switch (state) {
+      case State::WaitingForHost:
+        title = tr(STR_USB_DRIVE_CONNECT_TITLE);
+        body = tr(STR_USB_DRIVE_WAITING);
+        break;
+      case State::Connected:
+        title = tr(STR_USB_DRIVE_CONNECTED);
+        lead = tr(STR_USB_DRIVE_CONNECT_DELAY);
+        body = tr(STR_USB_DRIVE_EJECT_HINT);
+        break;
+      case State::IoError:
+        icon = MessageIcon::Error;
+        title = startFailed ? tr(STR_USB_DRIVE_START_ERROR_TITLE) : tr(STR_USB_DRIVE_ERROR_TITLE);
+        body = startFailed ? tr(STR_USB_DRIVE_START_ERROR_BODY) : tr(STR_USB_DRIVE_ERROR_BODY);
+        break;
+      case State::Ejected:
+      case State::Disconnected:
+      case State::Unsupported:
+        return;
+    }
+  }
+  GUI.drawEmptyState(renderer, statusMessageArea(renderer, false, true), icon, title, body, lead);
 }
 
 void UsbDriveActivity::driveScreen(UiScreen& screen, void* user) {

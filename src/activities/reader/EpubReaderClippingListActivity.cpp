@@ -179,7 +179,8 @@ void EpubReaderClippingListActivity::buildScreen(UiScreen& screen) {
       static_cast<int16_t>(safe.y + metrics.topPadding + metrics.headerHeight),
       static_cast<int16_t>(renderer.getScreenWidth() - (safe.x + safe.width)),
       static_cast<int16_t>(renderer.getScreenHeight() - (safe.y + safe.height)), static_cast<int16_t>(safe.x)});
-  screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
+  // Kaft rows start directly under the header divider (Figma Clippings 488:35540).
+  if (!GUI.hasRowList()) screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
   if (listCount() == 0) {
     screen.centeredText(tr(STR_NO_CLIPPINGS), screen.theme().bodyText);
     return;
@@ -196,12 +197,13 @@ void EpubReaderClippingListActivity::buildScreen(UiScreen& screen) {
   props.count = static_cast<uint16_t>(listCount());
   props.action = ACTION_ROW;
   props.inputMask = fui::InputTouch | fui::InputLongPress;
+  const bool themed = prepareThemedRows(props);
   syncListViewport(screen, props);
   refreshRowWindow(nav.top);
   props.items = rowItems.data();
   props.itemsWindowFirst = static_cast<uint16_t>(windowStart);
   props.itemsWindowCount = static_cast<uint16_t>(windowCount);
-  screen.list(props);
+  drawRows(screen, props, themed);
 }
 
 void EpubReaderClippingListActivity::render(RenderLock&& lock) {

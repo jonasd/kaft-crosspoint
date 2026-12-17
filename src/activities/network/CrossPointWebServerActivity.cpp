@@ -9,12 +9,17 @@
 #include <WiFi.h>
 
 #include <cstddef>
+#include <string>
 
 #include "MappedInputManager.h"
 #include "NetworkModeSelectionActivity.h"
 #include "SilentRestart.h"
+#include "UiFontIds.h"
 #include "WifiSelectionActivity.h"
 #include "activities/network/CalibreConnectActivity.h"
+#include "components/KaftShade.h"
+#include "components/MaskIcon.h"
+#include "components/StatusLine.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/PluginEvents.h"
@@ -30,6 +35,26 @@ constexpr uint8_t AP_CHANNEL = 1;
 constexpr uint8_t AP_MAX_CONNECTIONS = 4;
 constexpr int QR_CODE_WIDTH = 198;
 constexpr int QR_CODE_HEIGHT = 198;
+
+// Kaft design sizes (Figma "File transfer running" and "Hotspot"), in design px.
+constexpr int KAFT_SIDE = 32;     // text and the large QR code sit 32 from the sides
+constexpr int KAFT_QR = 278;      // the URL's QR code in the Wi-Fi network mode
+constexpr int KAFT_QR_SMALL = 120;  // the two QR codes in hotspot mode
+
+// One centred line in a Figma line box `box` design px tall; `gray` is text/secondary.
+void centredLine(const GfxRenderer& r, const Rect& area, const int y, const int box, const int fontId,
+                 const char* text, const EpdFontFamily::Style style, const bool gray) {
+  const std::string shown = r.truncatedText(fontId, text, area.width, style);
+  const int w = r.getTextWidth(fontId, shown.c_str(), style);
+  const int x = area.x + (area.width - w) / 2;
+  const int ty = y + (box - r.getLineHeight(fontId)) / 2;
+  r.drawText(fontId, x, ty, shown.c_str(), true, style);
+#if CROSSPOINT_GRAY_UI
+  if (gray) r.tintGray(x, ty, w, r.getLineHeight(fontId), KaftShade::SECONDARY);
+#else
+  (void)gray;
+#endif
+}
 
 // DNS server for captive portal (redirects all DNS queries to our IP)
 DNSServer* dnsServer = nullptr;
@@ -110,6 +135,8 @@ void CrossPointWebServerActivity::onEnter() {
 
 void CrossPointWebServerActivity::onExit() {
   Activity::onExit();
+  if (ownsStatusLine) statusline::clear();
+  ownsStatusLine = false;
 
   LOG_DBG("WEBACT", "Free heap at onExit start: %d bytes", ESP.getFreeHeap());
 
@@ -218,7 +245,7 @@ void CrossPointWebServerActivity::onNetworkModeSelected(const NetworkMode mode) 
   } else {
     // AP mode - start access point
     state = WebServerActivityState::AP_STARTING;
-    requestUpdate();
+    requestUpdateAndWait();  // startAccessPoint() blocks: show "Starting hotspot" first
     startAccessPoint();
   }
 }
@@ -456,19 +483,81 @@ void CrossPointWebServerActivity::render(RenderLock&&) {
     const auto pageWidth = renderer.getScreenWidth();
     const auto pageHeight = renderer.getScreenHeight();
 
+    const bool kaft = GUI.hasRowList();
+    // Kaft has no "Starting hotspot" screen: the header's status line says it over an empty page.
+    if (kaft && state == WebServerActivityState::AP_STARTING) {
+      statusline::set(tr(STR_STATUS_STARTING_HOTSPOT));
+      ownsStatusLine = true;
+    } else if (ownsStatusLine) {
+      statusline::clear();
+      ownsStatusLine = false;
+    }
+    // Kaft: the network name sits at the right of the header; other themes show it in a sub-header.
     GUI.drawHeader(renderer, Rect{0, metrics.topPadding, pageWidth, metrics.headerHeight},
-                   isApMode ? tr(STR_HOTSPOT_MODE) : tr(STR_FILE_TRANSFER), nullptr);
+                   isApMode ? tr(STR_HOTSPOT_MODE) : tr(STR_FILE_TRANSFER),
+                   kaft && state == WebServerActivityState::SERVER_RUNNING ? connectedSSID.c_str() : nullptr);
 
-    if (state == WebServerActivityState::SERVER_RUNNING) {
+    if (state == WebServerActivityState::SERVER_RUNNING && kaft) {
+      renderServerRunningKaft();
+    } else if (state == WebServerActivityState::SERVER_RUNNING) {
       GUI.drawSubHeader(renderer, Rect{0, metrics.topPadding + metrics.headerHeight, pageWidth, metrics.tabBarHeight},
                         connectedSSID.c_str());
       renderServerRunning();
-    } else {
+    } else if (!kaft) {
       const auto height = renderer.getLineHeight(UI_10_FONT_ID);
       const auto top = (pageHeight - height) / 2;
       renderer.drawCenteredText(UI_10_FONT_ID, top, tr(STR_STARTING_HOTSPOT));
     }
     renderer.displayBuffer();
+  }
+}
+
+// Figma "File transfer running" (484:26539) and "Hotspot" (484:26623): no hint bar, so the content
+// runs from the header to the bottom. Positions are design px under the header.
+void CrossPointWebServerActivity::renderServerRunningKaft() const {
+  const auto& metrics = UITheme::getInstance().getMetrics();
+  const auto D = [this](const int px) { return designToLogical(renderer, px); };
+  const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+  const int top = metrics.topPadding + metrics.headerHeight;
+  const Rect column{safe.x + D(KAFT_SIDE), 0, safe.width - 2 * D(KAFT_SIDE), 0};
+  constexpr auto BOLD = EpdFontFamily::BOLD;
+  constexpr auto REGULAR = EpdFontFamily::REGULAR;
+  const auto qr = [&](const int y, const int size, const std::string& payload) {
+    const int side = D(size);
+    QrUtils::drawQrCode(renderer, Rect{safe.x + (safe.width - side) / 2, y, side, side}, payload);
+  };
+
+  if (isApMode) {
+    int y = top + D(32);
+    const auto heading = renderer.wrappedText(UI_12_FONT_ID, tr(STR_CONNECT_WIFI_HINT), column.width, 2, BOLD);
+    for (const auto& line : heading) {
+      centredLine(renderer, column, y, D(24), UI_12_FONT_ID, line.c_str(), BOLD, false);
+      y += D(24);
+    }
+    centredLine(renderer, column, y + D(4), D(20), UI_10_FONT_ID, connectedSSID.c_str(), REGULAR, false);
+    // WIFI payload spec: https://github.com/zxing/zxing/wiki/Barcode-Contents#wi-fi-network-config-android-ios-11
+    qr(top + D(128), KAFT_QR_SMALL, std::string("WIFI:T:nopass;S:") + connectedSSID + ";;");
+
+    y = top + D(272);
+    centredLine(renderer, column, y, D(24), UI_12_FONT_ID, tr(STR_OPEN_URL_HINT), BOLD, false);
+    const std::string hostnameUrl = std::string("http://") + AP_HOSTNAME + ".local/";
+    centredLine(renderer, column, y + D(28), D(20), UI_10_FONT_ID, hostnameUrl.c_str(), REGULAR, false);
+    const std::string ipUrl = std::string(tr(STR_OR_HTTP_PREFIX)) + connectedIP + "/";
+    centredLine(renderer, column, y + D(52), D(18), UI_SMALL_FONT_ID, ipUrl.c_str(), REGULAR, true);
+    qr(top + D(366), KAFT_QR_SMALL, hostnameUrl);
+    return;
+  }
+
+  const std::string webInfo = "http://" + connectedIP + "/";
+  qr(top + D(64), KAFT_QR, webInfo);
+  int y = top + D(366);
+  centredLine(renderer, column, y, D(24), UI_12_FONT_ID, webInfo.c_str(), BOLD, false);
+  const std::string hostnameUrl = std::string(tr(STR_OR_HTTP_PREFIX)) + AP_HOSTNAME + ".local/";
+  centredLine(renderer, column, y + D(28), D(20), UI_10_FONT_ID, hostnameUrl.c_str(), REGULAR, false);
+  y += D(52);
+  for (const auto& line : renderer.wrappedText(UI_SMALL_FONT_ID, tr(STR_TRANSFER_OPEN_URL_OR_SCAN), column.width, 2)) {
+    centredLine(renderer, column, y, D(18), UI_SMALL_FONT_ID, line.c_str(), REGULAR, true);
+    y += D(18);
   }
 }
 

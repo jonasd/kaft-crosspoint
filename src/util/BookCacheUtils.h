@@ -14,5 +14,9 @@ void sleepImageChanged(const char* path);
 // Returns true if the directory name matches a book cache entry.
 bool isBookCacheDirectoryName(const char* name);
 
+// Removes every book's cache folder, reading progress included. False if the
+// cache folder can't be opened or any folder can't be removed.
+bool clearAllBookCaches();
+
 // Delete a local book and its local clipping state after the file is removed.
 bool removeBookFile(const std::string& path);

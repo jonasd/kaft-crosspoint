@@ -522,15 +522,7 @@ void LibraryListActivity::promptDeleteBook(const int entry) {
 void LibraryListActivity::promptDeleteBookByPath(const std::string& path, const std::string& title) {
   // The dialog and the delete both want the card; reopen when we resume.
   closeIndex();
-  auto confirmation =
-      makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, tr(STR_DELETE_ITEM_CONFIRM), title);
-  if (!confirmation) {
-    LOG_ERR("LIB", "OOM: delete confirmation");
-    if (!index.open(library::libraryIndexPath())) LOG_ERR("LIB", "cannot reopen library index");
-    return;
-  }
-
-  startActivityForResult(std::move(confirmation), [this, path](const ActivityResult& result) {
+  auto handler = [this, path](const ActivityResult& result) {
     swallowHeldReleases();
     {
       // Same lock rationale as onEnter: the walk wants the card to itself, and
@@ -555,7 +547,22 @@ void LibraryListActivity::promptDeleteBookByPath(const std::string& path, const 
       closeRouting();
       requestUpdate(true);
     }
-  });
+  };
+
+  // Kaft deletes at once: the long-press sheet is the only step.
+  if (UITheme::getInstance().isKaft()) {
+    handler(ActivityResult{});
+    return;
+  }
+
+  auto confirmation =
+      makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, tr(STR_DELETE_ITEM_CONFIRM), title);
+  if (!confirmation) {
+    LOG_ERR("LIB", "OOM: delete confirmation");
+    if (!index.open(library::libraryIndexPath())) LOG_ERR("LIB", "cannot reopen library index");
+    return;
+  }
+  startActivityForResult(std::move(confirmation), std::move(handler));
 }
 
 void LibraryListActivity::openSearch() {

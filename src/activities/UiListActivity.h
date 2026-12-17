@@ -90,7 +90,7 @@ class UiListActivity : public Activity, protected UiAppHost {
   virtual bool handleButtons();
   virtual void onBackButton() { finish(); }
   // Themed rows (BaseTheme::hasRowList): the theme draws each row and the base
-  // keeps the viewport, hit rects and swipe-to-delete. A screen calls
+  // keeps the viewport and hit rects. A screen calls
   // prepareThemedRows before syncListViewport and drawRows instead of
   // screen.list; with no themed rows both fall back to the SDK list.
   // rowIcon names the icon of row `index` (themed rows only).

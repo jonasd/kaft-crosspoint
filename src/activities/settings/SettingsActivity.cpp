@@ -21,7 +21,6 @@
 #include "BleSettingsActivity.h"
 #include "ButtonChoiceActivity.h"
 #include "ButtonMappingActivity.h"
-#include "ClearCacheActivity.h"
 #include "ClockSettingsActivity.h"
 #include "CrossPointSettings.h"
 #include "KOReaderSettingsActivity.h"
@@ -45,6 +44,7 @@
 #include "components/UiAppHelpers.h"
 #include "fontIds.h"
 #include "util/AutoWarmth.h"
+#include "util/BookCacheUtils.h"
 #include "util/PluginEvents.h"
 #include "util/ScreenInsets.h"
 
@@ -159,6 +159,35 @@ bool quickResumeTimeoutAutoEnabled = false;
 // screen, a list row everywhere else.
 bool updatesAsButton(const MappedInputManager& input) {
   return !BoardConfig::isPicco() && input.hasTouch() && GUI.hasRowList();
+}
+
+// The Language list's second label: the English name, for finding a language whose own name you
+// cannot read. Also the row label of a language whose own name Allo cannot draw. Left in English
+// on purpose, so not in the translation files. Empty for English and Orangutan, whose own names
+// already say it.
+struct EnglishName {
+  Language language;
+  const char* name;
+};
+constexpr EnglishName ENGLISH_LANGUAGE_NAMES[] = {
+    {Language::AR, "Arabic"},     {Language::AZ, "Azerbaijani"}, {Language::BE, "Belarusian"},
+    {Language::BG, "Bulgarian"},  {Language::BS, "Bosnian"},     {Language::CA, "Catalan"},
+    {Language::CAV, "Valencian"}, {Language::CS, "Czech"},       {Language::DA, "Danish"},
+    {Language::DE, "German"},     {Language::ES, "Spanish"},     {Language::FA, "Persian"},
+    {Language::FI, "Finnish"},    {Language::FR, "French"},      {Language::HE, "Hebrew"},
+    {Language::HU, "Hungarian"},  {Language::ID, "Indonesian"},  {Language::IT, "Italian"},
+    {Language::KK, "Kazakh"},     {Language::LT, "Lithuanian"},  {Language::NB, "Norwegian"},
+    {Language::NL, "Dutch"},      {Language::P2, "Portuguese (Portugal)"},{Language::PL, "Polish"},
+    {Language::PT, "Portuguese (Brazil)"},{Language::RO, "Romanian"},    {Language::RU, "Russian"},
+    {Language::SI, "Slovenian"},  {Language::SK, "Slovak"},      {Language::SV, "Swedish"},
+    {Language::TR, "Turkish"},    {Language::UK, "Ukrainian"},   {Language::VI, "Vietnamese"},
+};
+
+const char* englishLanguageName(const Language language) {
+  for (const auto& entry : ENGLISH_LANGUAGE_NAMES) {
+    if (entry.language == language) return entry.name;
+  }
+  return "";
 }
 
 // Device-only action rows added per section, beyond the shared list.
@@ -437,13 +466,19 @@ bool SettingsActivity::handleCustomInput() {
 
 // A full-screen radio list; `apply` runs when a choice is made, then the rows rebuild.
 void SettingsActivity::openChoice(const StrId title, std::vector<StrId> labels, const int current,
-                                  std::function<void(int)> apply) {
+                                  std::function<void(int)> apply, const int defaultIndex) {
+  std::vector<std::string> values;
+  if (defaultIndex >= 0 && defaultIndex < static_cast<int>(labels.size())) {
+    values.resize(labels.size());
+    values[defaultIndex] = tr(STR_DEFAULT_VALUE);
+  }
   auto activity = makeUniqueNoThrow<ButtonChoiceActivity>(renderer, mappedInput, title, std::move(labels), current,
                                                           std::move(apply));
   if (!activity) {
     LOG_ERR("SET", "OOM: choice list");
     return;
   }
+  activity->setValues(std::move(values));
   startActivityForResult(std::move(activity), [this](const ActivityResult&) {
     SETTINGS.saveToFile();
     rebuildSettings();
@@ -492,11 +527,14 @@ void SettingsActivity::activateSetting(const int selectedSetting) {
     const auto enumLabels = setting.enumLabels();
     if (!isToggle(setting)) {
       const auto valuePtr = setting.valuePtr;
-      openChoice(setting.nameId, std::vector<StrId>(enumLabels.begin(), enumLabels.end()), currentValue,
-                 [this, valuePtr, sleepScreenChanged, quickResumeTimeoutChanged](const int idx) {
-                   SETTINGS.*valuePtr = static_cast<uint8_t>(idx);
-                   syncQuickResumeTimeoutForSleepScreen(sleepScreenChanged, quickResumeTimeoutChanged);
-                 });
+      const int defaultIndex = valuePtr == &CrossPointSettings::refreshFrequency ? CrossPointSettings::REFRESH_15 : -1;
+      openChoice(
+          setting.nameId, std::vector<StrId>(enumLabels.begin(), enumLabels.end()), currentValue,
+          [this, valuePtr, sleepScreenChanged, quickResumeTimeoutChanged](const int idx) {
+            SETTINGS.*valuePtr = static_cast<uint8_t>(idx);
+            syncQuickResumeTimeoutForSleepScreen(sleepScreenChanged, quickResumeTimeoutChanged);
+          },
+          defaultIndex);
       return;
     }
     SETTINGS.*(setting.valuePtr) = (currentValue + 1) % static_cast<uint8_t>(enumLabels.size());
@@ -598,8 +636,8 @@ void SettingsActivity::activateSetting(const int selectedSetting) {
         break;
       }
       case SettingAction::ClearCache:
-        startActivityForResult(std::make_unique<ClearCacheActivity>(renderer, mappedInput), resultHandler);
-        break;
+        confirmClearCache();
+        return;
       case SettingAction::RefreshLibrary: {
         // Blocking, like the Library screen's own rebuild: the walk needs the
         // card to itself, so the render task stays locked out.
@@ -621,24 +659,48 @@ void SettingsActivity::activateSetting(const int selectedSetting) {
         break;
       case SettingAction::Language: {
         // A radio list of every language in its own name; the language changes once the list has closed.
+        // On Kaft, a language whose own name Allo cannot draw is listed by its English name at the
+        // bottom, not selectable. The active language always stays in the list proper.
         std::vector<std::string> names;
+        std::vector<std::string> englishNames;
+        std::vector<uint8_t> order;  // language index of each row
         names.reserve(getLanguageCount());
-        int current = 0;
+        englishNames.reserve(getLanguageCount());
+        order.reserve(getLanguageCount());
         const auto active = static_cast<uint8_t>(I18N.getLanguage());
+        const bool checkFont = UITheme::getInstance().isKaft();
+        const auto supported = [active, checkFont](const uint8_t index) {
+          return !checkFont || index == active || LANGUAGE_NAME_IN_UI_FONT[index];
+        };
+        int current = 0;
         for (const uint8_t index : SORTED_LANGUAGE_INDICES) {
+          if (!supported(index)) continue;
           if (index == active) current = static_cast<int>(names.size());
+          order.push_back(index);
           names.emplace_back(I18N.getLanguageName(static_cast<Language>(index)));
+          englishNames.emplace_back(englishLanguageName(static_cast<Language>(index)));
         }
+        const int supportedCount = static_cast<int>(names.size());
+        for (const uint8_t index : SORTED_LANGUAGE_INDICES) {
+          if (supported(index)) continue;
+          const char* english = englishLanguageName(static_cast<Language>(index));
+          order.push_back(index);
+          names.emplace_back(english[0] ? english : I18N.getLanguageName(static_cast<Language>(index)));
+          englishNames.emplace_back();
+        }
+        const bool anyUnsupported = static_cast<int>(names.size()) > supportedCount;
         pendingChoice_ = -1;
         auto activity = makeUniqueNoThrow<ButtonChoiceActivity>(renderer, mappedInput, StrId::STR_LANGUAGE,
                                                                 std::move(names), current,
                                                                 [this](const int idx) { pendingChoice_ = idx; });
         if (!activity) return;
-        startActivityForResult(std::move(activity), [this](const ActivityResult&) {
+        activity->setValues(std::move(englishNames));
+        if (anyUnsupported) activity->setUnavailableFrom(supportedCount, StrId::STR_UNSUPPORTED_LANGUAGES);
+        startActivityForResult(std::move(activity), [this, order = std::move(order)](const ActivityResult&) {
           const int choice = pendingChoice_;
           pendingChoice_ = -1;
-          if (choice >= 0 && choice < static_cast<int>(getLanguageCount())) {
-            const uint8_t langIndex = SORTED_LANGUAGE_INDICES[choice];
+          if (choice >= 0 && choice < static_cast<int>(order.size())) {
+            const uint8_t langIndex = order[choice];
             {
               RenderLock lock(*this);
               I18N.setLanguage(static_cast<Language>(langIndex));
@@ -778,6 +840,27 @@ void SettingsActivity::openValueChoice(const SettingInfo& setting) {
     rebuildSettings();
     requestUpdate();
   });
+}
+
+// An action sheet over Settings; a tap outside, Back or a swipe down closes it.
+void SettingsActivity::confirmClearCache() {
+  const char* const options[] = {tr(STR_CLEAR_BUTTON)};
+  RenderLock lock(*this);
+  optionPopup.showMessage(tr(STR_CLEAR_READING_CACHE), tr(STR_CLEAR_CACHE_WARNING_2), options, 1, -1,
+                          [this](int) { clearReadingCache(); });
+}
+
+void SettingsActivity::clearReadingCache() {
+  // One frame closes the sheet and shows the status, before the card work blocks.
+  {
+    RenderLock lock(*this);
+    statusline::set(tr(STR_CLEARING_CACHE));
+  }
+  requestUpdateAndWait();
+  RenderLock lock(*this);
+  const bool ok = clearAllBookCaches();
+  statusline::set(ok ? tr(STR_CACHE_CLEARED) : tr(STR_CLEAR_CACHE_FAILED), statusline::Tone::Note, statusline::NOTE_MS);
+  requestUpdate();
 }
 
 void SettingsActivity::applyUiFont(const int choice) {

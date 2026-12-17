@@ -177,8 +177,13 @@ enum UIIcon {
   FileImage,
   FileFont,
   FileOther,
-  KaftMark,     // the built-in font's mark in font lists (Kaft logo)
-  BookInSeries  // Kaft: the indented "Book in series" row of Book details
+  KaftMark,      // the built-in font's mark in font lists (Kaft logo)
+  BookInSeries,  // Kaft: the indented "Book in series" row of Book details
+  Globe,         // Kaft: the remote side of the sync result (other themes draw the book)
+  NextTertiary,  // Kaft: the Next triangle in icon/tertiary, at the end of folder rows
+  ClippingRow,   // Kaft: clippings list rows
+  Device,        // Kaft: the local side of the sync result
+  Cloud          // OPDS rows (themes without a cloud draw the book)
 };
 
 // Default theme implementation (Classic Theme)
@@ -325,6 +330,28 @@ class BaseTheme {
                               const std::function<UIIcon(int index)>& rowIcon) const;
   static void drawSelectionHandle(const GfxRenderer& renderer, Rect rect, bool left);
   static void drawSelectionActions(const GfxRenderer& renderer, Rect rect, int count = 3, int firstAction = 0);
+  // Designed selection chrome (Kaft, ClipSelectionActivity and the link chooser): a toolbar of tiles in a
+  // bar at the bottom or top of the screen, teardrop handles, and a flat highlight. A theme without it
+  // keeps the pop-up above.
+  enum class SelectionIcon : uint8_t { None, Lookup, Clip, Bookmark, Previous, Next };
+  struct SelectionTool {
+    const char* label;
+    SelectionIcon icon;
+    bool enabled;
+  };
+  virtual bool hasSelectionToolbar() const { return false; }
+  virtual int selectionToolbarHeight(const GfxRenderer&) const { return 0; }
+  virtual Rect selectionToolbarTile(const GfxRenderer&, bool /*atTop*/, int /*index*/, int /*count*/) const {
+    return Rect{};
+  }
+  virtual void drawSelectionToolbar(const GfxRenderer&, bool /*atTop*/, const SelectionTool* /*tools*/,
+                                    int /*count*/) const {}
+  // `above`: the handle sits above-left or above-right of the word it marks (the start), else below.
+  // `leftOfWord`: it sits at the word's left edge, else at its right edge.
+  virtual void drawSelectionTeardrop(const GfxRenderer&, Rect /*rect*/, bool /*above*/, bool /*leftOfWord*/) const {}
+  virtual int selectionHandleSize(const GfxRenderer&) const { return 0; }
+  // Highlight over a run of words. Gray frames darken the paper by the design's 30% overlay.
+  virtual void drawSelectionFill(const GfxRenderer& renderer, Rect rect) const;
   virtual Rect drawPopup(const GfxRenderer& renderer, const char* message) const;
   virtual void fillPopupProgress(const GfxRenderer& renderer, const Rect& layout, const int progress) const;
   // Reader-only status bar data: chapter starts (per mille of the book) cut
@@ -387,6 +414,7 @@ class BaseTheme {
   struct ControlCenterState {
     int percent[2] = {0, 0};
     bool toggleOn[2] = {false, false};
+    bool autoWarmth = false;  // the warmth row follows the schedule: shown disabled, takes no input
     bool tileOn[CC_TILES] = {};
   };
   virtual bool hasControlCenter() const { return false; }
@@ -507,6 +535,11 @@ class BaseTheme {
                                 Rect& /*searchHit*/) const {
     return false;
   }
+  // Designed header with a "+" box at the right of the title row (OPDS servers). Returns false when
+  // the theme has none; the caller then keeps its own "add" row. `addHit` is the box to hit-test.
+  virtual bool drawAddHeader(const GfxRenderer&, Rect, const char* /*title*/, Rect& /*addHit*/) const {
+    return false;
+  }
   // Library as a home screen (Kaft): a title row with three action boxes
   // (frontlight, add, settings), a segmented control in a band at the bottom
   // where the tab bar sits, and a Reading shelf above that band. The activity
@@ -558,13 +591,39 @@ class BaseTheme {
                                 ReadingShelfLayout& layout) const {
     layout = ReadingShelfLayout();
   }
-  // An empty Library tab: a 96 px icon, a title and one line of help, centred in `area`.
-  enum class EmptyIcon : uint8_t { Unread, Finished, Book, File };
-  virtual void drawEmptyState(GfxRenderer&, Rect /*area*/, EmptyIcon, const char* /*title*/,
-                              const char* /*body*/) const {}
+  // An empty Library tab or a message screen (error, result, empty): a 96 px icon, a title and one line
+  // of help (body may be null), centred in `area`. SdCard and later are for message screens; see
+  // components/StatusMessage.h. None is "no icon" and only drawStatusMessage looks at it.
+  enum class EmptyIcon : uint8_t {
+    Unread,
+    Finished,
+    Book,
+    File,
+    SdCard,
+    Image,
+    Error,       // x in a circle
+    Wifi,
+    WifiFailed,  // wifi fan in a diamond with a gap
+    Lock,
+    Sync,        // two arrows
+    Cloud,
+    List,
+    Plugins,     // 2x2 grid
+    Settings,    // gear
+    CrossPoint,  // the CrossPoint sync logo
+    Usb,
+    None
+  };
+  // `lead` is an optional line between the title and the body (15 px, primary ink); `reserveBelow`
+  // keeps that much space free under the text inside the centred block (a progress bar). Returns the
+  // y under the text.
+  virtual int drawEmptyState(GfxRenderer&, Rect /*area*/, EmptyIcon, const char* /*title*/, const char* /*body*/,
+                             const char* /*lead*/ = nullptr, int /*reserveBelow*/ = 0) const {
+    return 0;
+  }
   // Designed list rows. A theme that returns true from hasRowList() sizes and
   // draws each row (full width, divider included); UiListActivity keeps the
-  // viewport, hit rects and swipe-to-delete.
+  // viewport and hit rects.
   struct ListRowSpec {
     const char* title = nullptr;
     const char* description = nullptr;  // wraps to two lines
@@ -597,14 +656,10 @@ class BaseTheme {
   virtual bool hasRowList() const { return false; }
   virtual int rowListMinHeight(const GfxRenderer&) const { return 0; }
   virtual int rowListHeight(const GfxRenderer&, const ListRowSpec&, int /*width*/) const { return 0; }
-  // Width of the swipe-revealed delete cell at a row's right edge.
-  virtual int rowListRevealWidth(const GfxRenderer&) const { return 0; }
   // Height of the heading band that rowListHeight adds when `heading` is set.
   virtual int rowListHeadingHeight(const GfxRenderer&) const { return 0; }
-  // `highlight` paints the focus plate; `revealWidth` > 0 draws the delete cell.
-  // `row` includes the heading band, if any.
-  virtual void drawRowListRow(const GfxRenderer&, const Rect& /*row*/, const ListRowSpec&, bool /*highlight*/,
-                              int /*revealWidth*/) const {}
+  // `highlight` paints the focus plate. `row` includes the heading band, if any.
+  virtual void drawRowListRow(const GfxRenderer&, const Rect& /*row*/, const ListRowSpec&, bool /*highlight*/) const {}
   // Button mapping: the device drawing with its numbered badges, centred in `area`.
   // Bottom pager of a paged full-screen list: chevrons and "Page x of y".
   virtual void drawRowPager(const GfxRenderer&, const Rect& /*rect*/, const char* /*text*/, bool /*prevEnabled*/,
@@ -612,9 +667,16 @@ class BaseTheme {
   virtual void drawButtonDevice(const GfxRenderer&, const Rect& /*area*/) const {}
   // A full-width action button under a list (e.g. System > Check for updates).
   virtual void drawWideButton(const GfxRenderer& renderer, const Rect& rect, const char* label, bool pressed) const;
+  // The solid (fill/strong) button of a message screen's bottom band; Base draws the wide button.
+  virtual void drawStrongButton(const GfxRenderer& renderer, const Rect& rect, const char* label) const {
+    drawWideButton(renderer, rect, label, false);
+  }
   static void drawHelpText(const GfxRenderer& renderer, Rect rect, const char* label);
   virtual void drawTextField(const GfxRenderer& renderer, Rect rect, const int textWidth, bool cursorMode = false,
                              int contentStartX = 0, int contentWidth = 0) const;
+  // Keyboard screen (Kaft): the clear button's plate and icon in `button`, and the hint in the band above the keys.
+  virtual void drawTextFieldClear(const GfxRenderer&, Rect /*button*/) const {}
+  virtual void drawKeyboardHint(const GfxRenderer&, Rect /*band*/, const char* /*text*/) const {}
   virtual bool showsFileIcons() const { return false; }
   // Thumb generation height for home covers; 0 means use metrics.homeCoverHeight.
   // Themes with slots wider than 0.6 aspect override this so covers still fill.

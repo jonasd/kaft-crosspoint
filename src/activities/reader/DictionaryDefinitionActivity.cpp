@@ -570,6 +570,7 @@ void DictionaryDefinitionActivity::startSelection(const int x, const int y) {
     showMessage(StrId::STR_DICT_LOW_MEMORY);
     return;
   }
+  selection->setHeader(content.headword);
   startActivityForResult(std::move(selection), [this](const ActivityResult& result) {
     RenderLock lock;
     lookup->selectionPages.clear();

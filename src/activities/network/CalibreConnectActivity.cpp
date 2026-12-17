@@ -8,7 +8,10 @@
 #include "MappedInputManager.h"
 #include "SilentRestart.h"
 #include "WifiSelectionActivity.h"
+#include "components/KaftShade.h"
+#include "components/MaskIcon.h"
 #include "components/UITheme.h"
+#include "components/themes/kaft/KaftTheme.h"
 #include "fontIds.h"
 #include "util/TaskWatchdog.h"
 
@@ -168,6 +171,59 @@ void CalibreConnectActivity::loop() {
   }
 }
 
+// Figma "Calibre wireless" (484:27280): three list rows under the header, no hint bar. The network
+// name and IP address, the setup steps (bold "Setup", four lines 22 design px apart), then "Status"
+// with the transfer progress under it.
+void CalibreConnectActivity::renderRunningKaft() const {
+  const auto& metrics = UITheme::getInstance().getMetrics();
+  const auto D = [this](const int px) { return designToLogical(renderer, px); };
+  const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+  const int pad = D(16);
+  const int lineH = renderer.getLineHeight(UI_10_FONT_ID);
+  int y = metrics.topPadding + metrics.headerHeight;
+
+  const std::string ip = std::string(tr(STR_IP_ADDRESS_PREFIX)) + connectedIP;
+  const BaseTheme::ListRowSpec network{connectedSSID.c_str(), nullptr, ip.c_str()};
+  GUI.drawRowListRow(renderer, Rect{safe.x, y, safe.width, GUI.rowListMinHeight(renderer)}, network, false);
+  y += GUI.rowListMinHeight(renderer);
+
+  const int setupHeight = D(155);
+  const int textX = safe.x + pad;
+  const int textW = safe.width - 2 * pad;
+  renderer.drawText(UI_10_FONT_ID, textX, y + pad + (D(24) - lineH) / 2,
+                    renderer.truncatedText(UI_10_FONT_ID, tr(STR_CALIBRE_SETUP), textW, EpdFontFamily::BOLD).c_str(),
+                    true, EpdFontFamily::BOLD);
+  const char* steps[] = {tr(STR_CALIBRE_INSTRUCTION_1), tr(STR_CALIBRE_INSTRUCTION_2), tr(STR_CALIBRE_INSTRUCTION_3),
+                         tr(STR_CALIBRE_INSTRUCTION_4)};
+  int lineY = y + pad + D(24) + D(8);
+  for (const char* step : steps) {
+    renderer.drawText(UI_10_FONT_ID, textX, lineY + (D(22) - lineH) / 2,
+                      renderer.truncatedText(UI_10_FONT_ID, step, textW, EpdFontFamily::REGULAR).c_str());
+    lineY += D(22);
+  }
+  kaftGrayFill(renderer, safe.x, y + setupHeight - D(1), safe.width, D(1), KaftShade::DIVIDER);
+  y += setupHeight;
+
+  const BaseTheme::ListRowSpec status{tr(STR_CALIBRE_STATUS)};
+  GUI.drawRowListRow(renderer, Rect{safe.x, y, safe.width, GUI.rowListMinHeight(renderer)}, status, false);
+  y += GUI.rowListMinHeight(renderer) + pad;
+
+  if (lastProgressTotal > 0 && lastProgressReceived <= lastProgressTotal) {
+    std::string label = tr(STR_CALIBRE_RECEIVING);
+    label += currentUploadName;  // the string already ends in ": "
+    renderer.drawText(UI_10_FONT_ID, textX, y,
+                      renderer.truncatedText(UI_10_FONT_ID, label.c_str(), textW, EpdFontFamily::REGULAR).c_str());
+    GUI.drawProgressBar(renderer, Rect{textX, y + lineH + pad, textW, metrics.progressBarHeight}, lastProgressReceived,
+                        lastProgressTotal);
+    y += lineH + 2 * pad + metrics.progressBarHeight;
+  }
+  if (lastCompleteAt > 0 && (millis() - lastCompleteAt) < 6000) {
+    const std::string msg = std::string(tr(STR_CALIBRE_RECEIVED)) + lastCompleteName;
+    renderer.drawText(UI_10_FONT_ID, textX, y,
+                      renderer.truncatedText(UI_10_FONT_ID, msg.c_str(), textW, EpdFontFamily::REGULAR).c_str());
+  }
+}
+
 void CalibreConnectActivity::render(RenderLock&&) {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const auto pageWidth = renderer.getScreenWidth();
@@ -183,6 +239,8 @@ void CalibreConnectActivity::render(RenderLock&&) {
     renderer.drawCenteredText(UI_12_FONT_ID, top, tr(STR_CALIBRE_STARTING));
   } else if (state == CalibreConnectState::ERROR) {
     renderer.drawCenteredText(UI_12_FONT_ID, top, tr(STR_CONNECTION_FAILED), true, EpdFontFamily::BOLD);
+  } else if (state == CalibreConnectState::SERVER_RUNNING && GUI.hasRowList()) {
+    renderRunningKaft();
   } else if (state == CalibreConnectState::SERVER_RUNNING) {
     GUI.drawSubHeader(renderer, Rect{0, metrics.topPadding + metrics.headerHeight, pageWidth, metrics.tabBarHeight},
                       connectedSSID.c_str(), (std::string(tr(STR_IP_ADDRESS_PREFIX)) + connectedIP).c_str());

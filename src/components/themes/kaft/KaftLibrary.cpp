@@ -149,24 +149,50 @@ int KaftTheme::readingShelfThumbHeight(const GfxRenderer& renderer) const {
 // Figma "Unread: empty" and friends: the content area is a centred column with 32 px padding,
 // a 96 px icon, 16 px, then a 18 px SemiBold title and a 14 px Regular line in text/secondary 4 px
 // below it; both centred and wrapped to the column.
-void KaftTheme::drawEmptyState(GfxRenderer& renderer, const Rect area, const EmptyIcon icon, const char* title,
-                               const char* body) const {
+// A `lead` line (USB drive connected) sits between them: 15 px Regular in ink, 4 px under the title.
+int KaftTheme::drawEmptyState(GfxRenderer& renderer, const Rect area, const EmptyIcon icon, const char* title,
+                              const char* body, const char* lead, const int reserveBelow) const {
   const int iconSize = D(renderer, 96);
   const int textW = std::min(D(renderer, TEXT_W), area.width);
   const int lineTitle = D(renderer, 24);  // Figma line heights, not the font's
   const int lineBody = D(renderer, 18);
+  const int lineLead = D(renderer, 20);
+  if (body && *body == '\0') body = nullptr;
+  if (lead && *lead == '\0') lead = nullptr;
   const auto lines = body ? renderer.wrappedText(UI_SMALL_FONT_ID, body, textW, 3) : std::vector<std::string>{};
-  const int blockH = iconSize + D(renderer, 16) + lineTitle +
-                     (lines.empty() ? 0 : D(renderer, TEXT_GAP) + static_cast<int>(lines.size()) * lineBody);
+  const auto leadLines = lead ? renderer.wrappedText(UI_10_FONT_ID, lead, textW, 2) : std::vector<std::string>{};
+  // EmptyIcon::None: the text alone (End of book in landscape).
+  const int iconBlock = icon == EmptyIcon::None ? 0 : iconSize + D(renderer, 16);
+  const int leadH = leadLines.empty() ? 0 : D(renderer, TEXT_GAP) + static_cast<int>(leadLines.size()) * lineLead;
+  const int blockH = iconBlock + lineTitle + leadH +
+                     (lines.empty() ? 0 : D(renderer, TEXT_GAP) + static_cast<int>(lines.size()) * lineBody) +
+                     reserveBelow;
   // Figma: the frame pads 32 above and 40 below, so the block sits 4 design px above centre.
   int y = area.y + (area.height - blockH) / 2 - D(renderer, 4);
 
-  const MaskArt& art = icon == EmptyIcon::Unread     ? icon_empty_unread
-                       : icon == EmptyIcon::Finished ? icon_empty_finished
-                       : icon == EmptyIcon::File     ? icon_empty_file
-                                                     : icon_empty_book;
-  drawMaskArt(renderer, art, EMPTY_ICON_SRC, area.x + (area.width - iconSize) / 2, y, iconSize, true);
-  y += iconSize + D(renderer, 16);
+  const MaskArt* art = &icon_empty_book;
+  switch (icon) {
+    case EmptyIcon::Unread: art = &icon_empty_unread; break;
+    case EmptyIcon::Finished: art = &icon_empty_finished; break;
+    case EmptyIcon::File: art = &icon_empty_file; break;
+    case EmptyIcon::SdCard: art = &icon_empty_sd_card; break;
+    case EmptyIcon::Image: art = &icon_empty_image; break;
+    case EmptyIcon::Error: art = &icon_empty_error; break;
+    case EmptyIcon::Wifi: art = &icon_empty_wifi; break;
+    case EmptyIcon::WifiFailed: art = &icon_empty_wifi_failed; break;
+    case EmptyIcon::Lock: art = &icon_empty_lock; break;
+    case EmptyIcon::Sync: art = &icon_empty_sync; break;
+    case EmptyIcon::Cloud: art = &icon_empty_cloud; break;
+    case EmptyIcon::List: art = &icon_empty_list; break;
+    case EmptyIcon::Plugins: art = &icon_empty_plugins; break;
+    case EmptyIcon::Settings: art = &icon_empty_settings; break;
+    case EmptyIcon::CrossPoint: art = &icon_empty_crosspoint; break;
+    case EmptyIcon::Usb: art = &icon_empty_usb; break;
+    case EmptyIcon::Book:
+    case EmptyIcon::None: break;
+  }
+  if (iconBlock) drawMaskArt(renderer, *art, EMPTY_ICON_SRC, area.x + (area.width - iconSize) / 2, y, iconSize, true);
+  y += iconBlock;
 
   const auto centred = [&](const int fontId, const int top, const int lineH, const char* text,
                            const EpdFontFamily::Style style, const bool gray) {
@@ -182,11 +208,18 @@ void KaftTheme::drawEmptyState(GfxRenderer& renderer, const Rect area, const Emp
 #endif
   };
   centred(UI_12_FONT_ID, y, lineTitle, title, EpdFontFamily::BOLD, false);
-  y += lineTitle + D(renderer, TEXT_GAP);
+  y += lineTitle;
+  if (!leadLines.empty()) y += D(renderer, TEXT_GAP);
+  for (const auto& line : leadLines) {
+    centred(UI_10_FONT_ID, y, lineLead, line.c_str(), EpdFontFamily::REGULAR, false);
+    y += lineLead;
+  }
+  if (!lines.empty()) y += D(renderer, TEXT_GAP);
   for (const auto& line : lines) {
     centred(UI_SMALL_FONT_ID, y, lineBody, line.c_str(), EpdFontFamily::REGULAR, true);
     y += lineBody;
   }
+  return y;
 }
 
 void KaftTheme::drawReadingShelf(GfxRenderer& renderer, const Rect area, const ReadingShelfSpec& spec,

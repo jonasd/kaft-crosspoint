@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "components/UiAppHost.h"
+#include "components/themes/BaseTheme.h"
 
 class GfxRenderer;
 class MappedInputManager;
@@ -47,6 +48,8 @@ class EndOfBookOptions : private UiAppHost {
   static void listScreen(UiScreen& screen, void* user);
   static void onRowEvent(const freeink::ui::ActionEvent& event, void* user);
   void buildListScreen(UiScreen& screen);
+  // Kaft: the designed screen (see EndOfBookOptions.cpp).
+  void renderKaft(GfxRenderer& r);
 
   GfxRenderer& renderer;
   std::string folder;
@@ -66,6 +69,9 @@ class EndOfBookOptions : private UiAppHost {
   std::string rowLabels[MAX_ROWS];
   freeink::ui::ListItem rowItems[MAX_ROWS]{};
   size_t rowCount = 0;
+  // Kaft: tap rects of the covers (0..n-1) and the Home button (n); written by the render task.
+  Rect kaftHits[MAX_ROWS];
+  size_t kaftHitCount = 0;
   void buildRowItems();
 
   // Row index dispatched by onRowEvent during the current route() call; -1 otherwise.

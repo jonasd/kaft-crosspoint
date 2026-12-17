@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "CrossPointSettings.h"
 #include "KaftTheme.h"
 #include "components/MaskIcon.h"
 #include "components/icons/controlCenterIcons.h"
@@ -31,8 +32,39 @@ void icon(const GfxRenderer& r, const MaskArt& art, const Rect& rc, const bool i
   drawMaskArt(r, art, CC_ICON_SRC, rc.x + (rc.width - s) / 2, rc.y + (rc.height - s) / 2, s, ink);
 }
 
+// A single-layer icon at a flat gray level (the disabled minus and plus).
+void iconLevel(const GfxRenderer& r, const MaskArt& art, const Rect& rc, const int level) {
+  const int s = D(r, 24);
+  drawMaskIcon(r, art.ink, CC_ICON_SRC, CC_ICON_SRC, true, rc.x + (rc.width - s) / 2, rc.y + (rc.height - s) / 2, s, s,
+               true, level);
+}
+
 void textAt(const GfxRenderer& r, const int x, const Rect& rc, const char* text, const bool ink) {
   r.drawText(FONT, x, rc.y + (rc.height - r.getLineHeight(FONT)) / 2, text, ink, BOLD);
+}
+
+// Disabled warmth row (auto warmth on). Figma 269:61240: the track fill is fill/track (#acaaa7,
+// level 5), the minus and plus icon/tertiary, label and value text/primary.
+#if CROSSPOINT_GRAY_UI_4TONE
+constexpr int DISABLED_FILL_LEVEL = KaftShade::SECONDARY;
+#else
+constexpr int DISABLED_FILL_LEVEL = 5;
+#endif
+constexpr int DISABLED_ICON_LEVEL = KaftShade::TERTIARY;  // icon/tertiary
+
+// A flat gray block: black, then tinted (the plate way); a dither where there are no grays.
+void grayBlock(const GfxRenderer& r, const int x, const int y, const int w, const int h, const int level) {
+  if (w <= 0 || h <= 0) return;
+#if CROSSPOINT_GRAY_UI
+  if (r.isGrayFrame()) {
+    r.fillRect(x, y, w, h, true);
+    r.tintGray(x, y, w, h, level);
+    return;
+  }
+#else
+  (void)level;
+#endif
+  r.fillRectDither(x, y, w, h, Color::LightGray);
 }
 
 // Label and value in a track: ink on the gray, paper over the black fill.
@@ -50,6 +82,18 @@ void trackText(const GfxRenderer& r, const Rect& tr, const char* label, const in
   textAt(r, tr.x + pad, tr, label, false);
   textAt(r, valueX, tr, value, false);
   r.setClipRect(clip[0], clip[1], clip[2], clip[3]);
+}
+
+// The same, disabled: the fill in fill/track gray, label and value in text/primary on both sides of it.
+void disabledTrack(const GfxRenderer& r, const Rect& tr, const char* label, const int percent) {
+  char value[8];
+  snprintf(value, sizeof(value), "%d%%", percent);
+  const int pad = D(r, 12);
+  const int valueX = tr.x + tr.width - pad - r.getTextWidth(FONT, value, BOLD);
+  const int fill = tr.width * std::clamp(percent, 0, 100) / 100;
+  grayBlock(r, tr.x, tr.y, fill, tr.height, DISABLED_FILL_LEVEL);
+  textAt(r, tr.x + pad, tr, label, true);
+  textAt(r, valueX, tr, value, true);
 }
 
 // A tile label of up to two lines: the break falls after the first word.
@@ -164,11 +208,12 @@ void KaftTheme::layoutControlCenter(const GfxRenderer& renderer, const ControlCe
     y += h + rowGap;
   }
   if (spec.tileCount > 0) {
-    // Square tiles in a three-across slot grid; a missing Bluetooth tile
-    // leaves the grid short, not stretched.
+    // Tiles as tall as a third of the row; without Bluetooth the other two stretch to fill it
+    // (Figma comment on the auto warmth panel, 17 Dec).
     const int side = (width - 2 * gap) / 3;
+    const int tileW = (width - (spec.tileCount - 1) * gap) / spec.tileCount;
     for (int i = 0; i < spec.tileCount; ++i) {
-      layout.tile[i] = Rect(left + i * (side + gap), y, side, side);
+      layout.tile[i] = Rect(left + i * (tileW + gap), y, tileW, side);
     }
     y += side + rowGap;
   }
@@ -200,16 +245,25 @@ void KaftTheme::drawControlCenter(GfxRenderer& renderer, const ControlCenterSpec
     kaftPlate(renderer, layout.minus[i], radius, true, false, false);
     kaftPlate(renderer, tr, radius, false, false, false);
     kaftPlate(renderer, layout.plus[i], radius, false, true, false);
-    const int fill = tr.width * std::clamp(state.percent[i], 0, 100) / 100;
-    if (fill > 0) renderer.fillRect(tr.x, tr.y, fill, tr.height, true);
-    trackText(renderer, tr, i == 0 ? tr(STR_BRIGHTNESS) : tr(STR_WARMTH), state.percent[i]);
-    icon(renderer, icon_cc_minus, layout.minus[i], true);
-    icon(renderer, icon_cc_plus, layout.plus[i], true);
+    const bool locked = i == 1 && state.autoWarmth;
+    if (locked) {
+      disabledTrack(renderer, tr, tr(STR_AUTO_WARMTH), state.percent[i]);
+      iconLevel(renderer, icon_cc_minus, layout.minus[i], DISABLED_ICON_LEVEL);
+      iconLevel(renderer, icon_cc_plus, layout.plus[i], DISABLED_ICON_LEVEL);
+    } else {
+      const int fill = tr.width * std::clamp(state.percent[i], 0, 100) / 100;
+      if (fill > 0) renderer.fillRect(tr.x, tr.y, fill, tr.height, true);
+      trackText(renderer, tr, i == 0 ? tr(STR_BRIGHTNESS) : tr(STR_WARMTH), state.percent[i]);
+      icon(renderer, icon_cc_minus, layout.minus[i], true);
+      icon(renderer, icon_cc_plus, layout.plus[i], true);
+    }
     const auto& tg = layout.toggle[i];
     if (tg.width > 0) {
-      // On: black plate, paper icon. Off: the gray plate, like the tiles.
-      kaftPlate(renderer, tg, radius, true, true, state.toggleOn[i]);
-      icon(renderer, rowIcon[i], tg, !state.toggleOn[i]);
+      // On: black plate, paper icon. Off: the gray plate, like the tiles. Auto warmth: the gray
+      // plate with the auto warmth icon.
+      const bool on = state.toggleOn[i] && !locked;
+      kaftPlate(renderer, tg, radius, true, true, on);
+      icon(renderer, locked ? icon_cc_autoWarmth : rowIcon[i], tg, !on);
     }
   }
 

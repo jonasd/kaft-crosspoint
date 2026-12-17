@@ -877,6 +877,17 @@ bool GfxRenderer::beginGrayFrame() const {
   return true;
 }
 
+namespace {
+// Four-tone panel: pictures are dithered between its tones (inks 0, 5, 10, 15)
+// with a 4x4 ordered pattern, so covers keep their shading.
+int ditherFourTone(const int lum, const int x, const int y) {
+  static constexpr uint8_t kBayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+  const int scaled = (255 - lum) * 3;  // 0 .. 765, one tone step per 255
+  const int step = (scaled % 255) * 16 / 255 > kBayer[y & 3][x & 3] ? 1 : 0;
+  return std::min(scaled / 255 + step, 3) * 5;
+}
+}  // namespace
+
 // Same placement as the bitmap draw that just ran: display row and column,
 // less the crop, scaled, then offset.
 void GfxRenderer::recordBitmapGray(const Bitmap& bitmap, const int x, const int y, const float scale,
@@ -909,15 +920,7 @@ void GfxRenderer::recordBitmapGray(const Bitmap& bitmap, const int x, const int 
       screenX += x;
       if (screenX < 0) continue;
       if (screenX >= getScreenWidth()) break;
-      int ink = 15 - lum[col] / 17;
-      if (!fullGray) {
-        // Four-tone panel: pictures are dithered between its tones (inks 0, 5,
-        // 10, 15) with a 4x4 ordered pattern, so covers keep their shading.
-        static constexpr uint8_t kBayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
-        const int scaled = (255 - lum[col]) * 3;  // 0 .. 765, one tone step per 255
-        const int step = (scaled % 255) * 16 / 255 > kBayer[screenY & 3][screenX & 3] ? 1 : 0;
-        ink = std::min(scaled / 255 + step, 3) * 5;
-      }
+      const int ink = fullGray ? 15 - lum[col] / 17 : ditherFourTone(lum[col], screenX, screenY);
       grayBlend(screenX, screenY, preInvert ? 15 - ink : ink, 256);
     }
   }
@@ -2335,7 +2338,15 @@ static int smoothCoverage(const InkAt& inkAt, const int srcW, const int srcH, co
   return (upper * (256 - fy) + lower * fy) >> 8;
 }
 
-void GfxRenderer::plotCoverage(const int x, const int y, const bool black, const int coverage, const int level) const {
+void GfxRenderer::plotCoverage(const int x, const int y, const bool black, int coverage, const int level) const {
+#if CROSSPOINT_GRAY_UI_4TONE
+  // Four tones: a light tint's soft edge rounds to paper, which thins light
+  // gray icons. Its pixels take the level whole from a third coverage up.
+  if (level >= 0 && level < 8) {
+    if (coverage * 3 < 256) return;
+    coverage = 256;
+  }
+#endif
   if (grayFrameActive_ && !_stripActive && coverage > 0 && (coverage < 256 || level >= 0)) {
     const int target = level >= 0 ? level : (black ? 15 : 0);
     if (coverage * 2 < 256) {
@@ -2420,6 +2431,9 @@ void GfxRenderer::drawGrayImage(const uint8_t* gray, const int srcWidth, const i
   // Night mode complements every level on its way to the panel, so the image
   // is stored complemented to come out positive (as recordBitmapGray).
   const bool preInvert = display.isInverted();
+  // A four-tone panel would round flat levels into bands and lose the light
+  // ones, so dither there first, as recordBitmapGray does for drawBitmap.
+  const bool fullGray = display.supportsGray16Image();
   uint8_t shown[256];
   for (int lum = 0; lum < 256; ++lum) shown[lum] = tone[preInvert ? lum / 17 : 15 - lum / 17];
   const int lx1 = std::min({x + width, clipRight_, getScreenWidth()});
@@ -2430,7 +2444,12 @@ void GfxRenderer::drawGrayImage(const uint8_t* gray, const int srcWidth, const i
       int px, py;
       rotateCoordinates(orientation, lx, ly, &px, &py, panelWidth, panelHeight);
       if (px < 0 || px >= panelWidth || py < 0 || py >= panelHeight) continue;
-      const uint8_t level = shown[row[(lx - x) * srcWidth / width]];
+      const uint8_t lum = row[(lx - x) * srcWidth / width];
+      uint8_t level = shown[lum];
+      if (!fullGray) {
+        const int ink = ditherFourTone(lum, lx, ly);
+        level = tone[preInvert ? 15 - ink : ink];
+      }
       grayInk_[py * panelWidth + px] = level;
       uint8_t& bits = frameBuffer[py * panelWidthBytes + px / 8];
       const uint8_t mask = 0x80u >> (px & 7);

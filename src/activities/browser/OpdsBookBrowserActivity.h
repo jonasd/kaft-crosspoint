@@ -91,9 +91,15 @@ class OpdsBookBrowserActivity final : public CatalogActivity {
   std::string searchPrefill() const override { return searchQuery; }
   void activateIndex(int index) override;
   void buildScreen(UiScreen& screen) override;
+  UIIcon rowIcon(int index) const override;
+  UIIcon rowTrailingIcon(int index) const override;
+  uint8_t rowSubtitleLines() const override { return 1; }
   void drawFooter() override;
   void startBrowse() override;
+  // Retry after a failed download fetches the same book again; after any other failure it reloads the feed.
+  void retryBrowse() override;
   void downloadFinished(bool cancelled) override;
+  bool retryDownload = false;
   void performSearch(const std::string& query) override;
   void onBackButton() override;
   // Pagination side buttons; everything else

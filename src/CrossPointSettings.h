@@ -518,7 +518,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   int getReaderFontId(uint8_t pointSize) const;
 
   // Drop the SD font selection and fall back to the built-in family. The reader
-  // point size comes back into BUILTIN_READER_POINT_SIZES with it, since that is
+  // point size comes back into BUILTIN_READER_SIZES with it, since that is
   // the only set a built-in family ships — otherwise the settings UI would keep
   // offering a size nothing renders at. Both fields are persisted in one write.
   void clearSdFontFamily();

@@ -499,10 +499,13 @@ void ClipSelectionActivity::loop() {
     if (rangeStart >= 0) {
       const int action = actionAt(touchX, touchY);
       if (action >= 0) {
+        // A disabled tile does nothing; the selection stays.
+        if (!toolEnabled(action)) return;
         haptic_feedback::touchAction();
-        confirmSelection(SELECTION_ACTIONS[firstAction() + action]);
+        confirmSelection(actionFor(action));
         return;
       }
+      if (toolbarContains(touchX, touchY)) return;
       const int first = std::min(rangeStart, selected);
       const int last = std::max(rangeStart, selected);
       const bool onStart = words[first].pageOffset == currentPageOffset &&
@@ -652,6 +655,17 @@ bool ClipSelectionActivity::handleButtons(const uint8_t buttons) {
 Rect ClipSelectionActivity::handleRect(const int index, const bool start) const {
   const WordBox& word = words[index];
   const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+  if (themedToolbar()) {
+    // Figma: a 40 px teardrop whose square corner touches the word: the start handle above-left, the end
+    // handle below-right (mirrored for right-to-left text).
+    const int size = GUI.selectionHandleSize(renderer);
+    const bool left = start != word.isRtl;
+    const int side = std::max(0, marginLeft - safe.x);
+    const int x = left ? word.x - size : word.x + word.width;
+    const int y = word.y + textOffset() + (start ? -size : word.height);
+    return Rect{std::clamp(x, safe.x + side, std::max(safe.x + side, safe.x + safe.width - side - size)),
+                std::clamp(y, safe.y, std::max(safe.y, safe.y + safe.height - size)), size, size};
+  }
   const int size = std::max(24, UITheme::getInstance().getMetrics().verticalSpacing * 2);
   const bool left = start != word.isRtl;
   const int edge = left ? word.x : word.x + word.width;
@@ -680,7 +694,42 @@ int ClipSelectionActivity::selectionBottom() const {
   return bottom;
 }
 
+bool ClipSelectionActivity::themedToolbar() const { return GUI.hasSelectionToolbar(); }
+
+bool ClipSelectionActivity::toolbarAtTop() const {
+  // Under the selection by default; over the page's top when the selection reaches down to the bar.
+  const int barHeight = GUI.selectionToolbarHeight(renderer);
+  int top, right, bottom, left;
+  renderer.getOrientedViewableTRBL(&top, &right, &bottom, &left);
+  const int barTop = renderer.getScreenHeight() - bottom - barHeight;
+  return selectionBottom() + GUI.selectionHandleSize(renderer) > barTop;
+}
+
+bool ClipSelectionActivity::toolbarContains(const int x, const int y) const {
+  if (!themedToolbar()) return false;
+  const int barHeight = GUI.selectionToolbarHeight(renderer);
+  return toolbarAtTop() ? y < barHeight : y >= renderer.getScreenHeight() - barHeight;
+}
+
+bool ClipSelectionActivity::toolEnabled(const int index) const {
+  if (!themedToolbar()) return true;
+  // Look up needs a dictionary and one word; a definition only looks words up.
+  if (index == 0) return lookupAvailable && rangeStart >= 0 && rangeStart == selected;
+  return mode != Mode::DefinitionLookup;
+}
+
+ClippingResult::Action ClipSelectionActivity::actionFor(const int index) const {
+  return SELECTION_ACTIONS[themedToolbar() ? index : firstAction() + index];
+}
+
 int ClipSelectionActivity::actionAt(const int x, const int y) const {
+  if (themedToolbar()) {
+    const bool atTop = toolbarAtTop();
+    for (int i = 0; i < 3; ++i) {
+      if (selectionGeometry::contains(GUI.selectionToolbarTile(renderer, atTop, i, 3), x, y)) return i;
+    }
+    return -1;
+  }
   return selectionGeometry::actionAt(actionRect(), UITheme::getInstance().getMetrics().menuSpacing, x, y,
                                      actionCount());
 }
@@ -812,11 +861,71 @@ bool ClipSelectionActivity::renderIncremental() {
   return true;
 }
 
+void ClipSelectionActivity::drawHighlight(const int first, const int last, const int offsetX,
+                                          const int offset) const {
+  // One fill per row, so a gray frame's overlay darkens every pixel once. A row's bottom stops where the
+  // next row starts when lines are set tighter than their boxes.
+  struct Run {
+    int left = 0;
+    int top = 0;
+    int right = 0;
+    int bottom = 0;
+    uint16_t row = 0;
+    bool open = false;
+  } run;
+  const auto flush = [this](const Run& r) {
+    GUI.drawSelectionFill(renderer, Rect{r.left, r.top, r.right - r.left, r.bottom - r.top});
+  };
+  for (int i = first; i <= last; ++i) {
+    const WordBox& word = words[i];
+    if (word.pageOffset != currentPageOffset) continue;
+    const int left = word.x + offsetX;
+    const int top = word.y + offset;
+    if (run.open && run.row == word.row) {
+      run.left = std::min(run.left, left);
+      run.right = std::max(run.right, left + word.width);
+      run.top = std::min(run.top, top);
+      run.bottom = std::max(run.bottom, top + word.height);
+      continue;
+    }
+    if (run.open) {
+      if (top > run.top && top < run.bottom) run.bottom = top;
+      flush(run);
+    }
+    run = Run{left, top, left + word.width, top + word.height, word.row, true};
+  }
+  if (run.open) flush(run);
+}
+
+void ClipSelectionActivity::drawToolbar() const {
+  if (!themedToolbar() || wordCount == 0 || rangeStart < 0 || !mappedInput.hasTouch() || touchDragSelecting) return;
+  const BaseTheme::SelectionTool tools[3] = {
+      {tr(STR_LOOKUP), BaseTheme::SelectionIcon::Lookup, toolEnabled(0)},
+      {tr(STR_ADD_CLIPPING), BaseTheme::SelectionIcon::Clip, toolEnabled(1)},
+      {tr(STR_ADD_BOOKMARK), BaseTheme::SelectionIcon::Bookmark, toolEnabled(2)},
+  };
+  GUI.drawSelectionToolbar(renderer, toolbarAtTop(), tools, 3);
+}
+
 void ClipSelectionActivity::drawSelection() const {
   const int offset = textOffset();
   const int offsetX = textXOffset();
   const int first = rangeStart < 0 ? selected : std::min(rangeStart, selected);
   const int last = rangeStart < 0 ? selected : std::max(rangeStart, selected);
+  if (themedToolbar()) {
+    // Flat highlight, no outline for the button cursor; handles once a range exists. The toolbar is drawn
+    // by drawToolbar(), outside the page clip.
+    drawHighlight(first, last, offsetX, offset);
+    if (rangeStart >= 0 && mappedInput.hasTouch()) {
+      if (words[first].pageOffset == currentPageOffset) {
+        GUI.drawSelectionTeardrop(renderer, handleRect(first, true), true, !words[first].isRtl);
+      }
+      if (words[last].pageOffset == currentPageOffset) {
+        GUI.drawSelectionTeardrop(renderer, handleRect(last, false), false, words[last].isRtl);
+      }
+    }
+    return;
+  }
   const WordBox* previous = nullptr;
   for (int i = first; i <= last; ++i) {
     const WordBox& word = words[i];
@@ -838,6 +947,11 @@ void ClipSelectionActivity::drawSelection() const {
   }
 }
 
+bool ClipSelectionActivity::wantsGrayFrame() const {
+  if (!themedToolbar() || wordCount == 0 || pageCount() == 0) return false;
+  return !pageAt(currentPageOffset).hasImages();
+}
+
 void ClipSelectionActivity::render(RenderLock&&) {
   if (actionPopup.processRender(renderer, mappedInput)) {
     lastRenderedPageOffset = -1;
@@ -851,6 +965,19 @@ void ClipSelectionActivity::render(RenderLock&&) {
   const int offset = textOffset();
   const int offsetX = textXOffset();
   renderer.clearScreen();
+  if (themedToolbar() && mode == Mode::DefinitionLookup && !header.empty()) {
+    // The definition screen's header stays above the body (Figma "Dictionary: hold a word in a definition").
+    const auto& metrics = UITheme::getInstance().getMetrics();
+    const auto orientation = renderer.getOrientation();
+    const bool landscapeCw = orientation == GfxRenderer::Orientation::LandscapeClockwise;
+    const bool landscape = landscapeCw || orientation == GfxRenderer::Orientation::LandscapeCounterClockwise;
+    const int gutter = landscape ? metrics.sideButtonHintsWidth : 0;
+    const int headerY = orientation == GfxRenderer::Orientation::PortraitInverted ? metrics.buttonHintsHeight : 0;
+    GUI.drawHeader(renderer,
+                   Rect{landscapeCw ? gutter : 0, headerY + metrics.topPadding, renderer.getScreenWidth() - gutter,
+                        metrics.headerHeight},
+                   header.c_str(), nullptr);
+  }
   const auto clip = renderer.getClipRect();
   const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
   renderer.setClipRect(safe.x, safe.y, safe.width, safe.height);
@@ -861,6 +988,8 @@ void ClipSelectionActivity::render(RenderLock&&) {
   pageAt(currentPageOffset).render(renderer, fontId, marginLeft + offsetX, marginTop + offset);
   if (wordCount != 0) drawSelection();
   renderer.setClipRect(clip[0], clip[1], clip[2], clip[3]);
+  if (themedToolbar() && drawStatusBar && mode != Mode::DefinitionLookup) drawStatusBar();
+  drawToolbar();
 
   const auto labels = mappedInput.mapLabels(
       tr(STR_BACK), rangeStart < 0 ? tr(STR_SELECT) : (isLookup() ? tr(STR_LOOKUP) : tr(STR_DONE)), tr(STR_DIR_LEFT),

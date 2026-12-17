@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -43,7 +44,14 @@ class ClipSelectionActivity final : public Activity {
   void loop() override;
   void render(RenderLock&&) override;
   bool isReaderActivity() const override { return true; }
+  // A themed selection (Kaft) paints flat grays; a page with pictures keeps the B/W path.
+  bool wantsGrayFrame() const override;
   bool handleHomeGesture() override;
+
+  // The reader's status bar, drawn under the page (it shows when the toolbar sits at the top).
+  void setStatusBar(std::function<void()> draw) { drawStatusBar = std::move(draw); }
+  // Definition viewer: the headword the header shows above the body.
+  void setHeader(std::string title) { header = std::move(title); }
 
  private:
   struct WordBox {
@@ -71,6 +79,14 @@ class ClipSelectionActivity final : public Activity {
   int firstAction() const { return lookupAvailable ? 0 : 1; }
   int actionCount() const { return mode == Mode::DefinitionLookup ? 1 : 3 - firstAction(); }
   int actionAt(int x, int y) const;
+  // Themed toolbar (BaseTheme::hasSelectionToolbar): three tiles, always shown, some disabled.
+  bool themedToolbar() const;
+  bool toolbarAtTop() const;
+  bool toolbarContains(int x, int y) const;
+  bool toolEnabled(int index) const;
+  ClippingResult::Action actionFor(int index) const;
+  void drawToolbar() const;
+  void drawHighlight(int first, int last, int offsetX, int offset) const;
   int closestInRow(uint16_t row, int centerX) const;
   int wordAt(int x, int y) const;
   int dragWordAt(int x, int y) const;
@@ -104,6 +120,8 @@ class ClipSelectionActivity final : public Activity {
   const int initialY;
   const Mode mode;
   bool lookupAvailable = false;
+  std::function<void()> drawStatusBar;
+  std::string header;
   OptionPopup actionPopup;
   // ponytail: retain 16 button frames during refresh; increase only if overflow is observed.
   std::array<uint8_t, 16> pendingButtons{};

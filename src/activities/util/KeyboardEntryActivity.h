@@ -33,8 +33,12 @@ class KeyboardEntryActivity : public Activity {
   void render(RenderLock&&) override;
   bool preventAutoSleep() override { return true; }
 
+  // A secondary value at the right of the header, e.g. the quoted name being renamed.
+  void setHeaderValue(std::string value) { headerValue = std::move(value); }
+
  private:
   std::string title;
+  std::string headerValue;
   std::string text;
   size_t maxLength;
   InputType inputType;
@@ -160,6 +164,28 @@ class KeyboardEntryActivity : public Activity {
   // screen needs a repaint; OK/cancel finish the activity instead.
   bool activateValue(int16_t value, bool longPress);
   bool clearAllOrAltOnSelected();
+
+  // Kaft's field has a clear button (Figma "Rename"): shown while there is text, not for passwords.
+  bool showsClearButton() const;
+  freeink::ui::Rect clearButtonRect() const;
+  // Kaft's one-line field (Figma "Rename file"): geometry shared by drawing and hit testing.
+  struct KaftField {
+    freeink::ui::Rect box;
+    freeink::ui::Rect clear;
+    int textLeft = 0;
+    int textRight = 0;
+    int toggleWidth = 0;
+  };
+  struct KaftView {
+    int start = 0;
+    int end = 0;
+    int width = 0;
+    bool rtl = false;
+  };
+  KaftField kaftField() const;
+  KaftView kaftView(std::string& s, const KaftField& g) const;
+  bool kaftCursorFromPoint(int x, int y, size_t& position) const;
+  void drawKaftField(std::string& displayText);
   // True when Kaft draws the English tables of this activity (see currentLayout()).
   bool usesKaftEnglish() const;
   int keysHeightFor(int rows, bool hasTouch) const;

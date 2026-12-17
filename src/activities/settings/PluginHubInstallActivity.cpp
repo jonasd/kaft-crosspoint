@@ -10,6 +10,8 @@
 #include "HapticFeedback.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "components/CatalogScreens.h"
+#include "components/StatusMessage.h"
+#include "components/UITheme.h"
 #include "util/PluginLocations.h"
 
 namespace {
@@ -163,7 +165,11 @@ void PluginHubInstallActivity::buildScreen(UiScreen& screen) {
   screenHeader(screen, tr(STR_INSTALL_PLUGIN_HUB));
   if (buildStatusScreen(screen, true, true)) return;
 
-  if (state == State::DONE) {
+  if (state == State::DONE && UITheme::getInstance().isKaft()) {
+    // Any tap, Confirm or Back closes it (handleCustomInput), so the button is the obvious target.
+    drawMessageScreen(renderer, MessageIcon::Plugins, tr(STR_PLUGIN_HUB_INSTALLED), tr(STR_PLUGIN_HUB_INSTALLED_HINT),
+                      tr(STR_DONE), true);
+  } else if (state == State::DONE) {
     catalogCenteredBlock(screen, {{tr(STR_PLUGIN_HUB_INSTALLED), true}, {tr(STR_PLUGIN_HUB_INSTALLED_HINT)}});
   }
 }

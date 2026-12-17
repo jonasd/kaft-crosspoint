@@ -25,6 +25,36 @@ bool isBookCacheDirectoryName(const char* name) {
          strncmp(name, XTC_PREFIX, std::size(XTC_PREFIX) - 1) == 0;
 }
 
+bool clearAllBookCaches() {
+  auto root = Storage.open("/.crosspoint");
+  if (!root || !root.isDirectory()) {
+    LOG_ERR("BookCache", "Failed to open cache directory");
+    return false;
+  }
+
+  int removed = 0;
+  int failed = 0;
+  char path[141] = "/.crosspoint/";
+  constexpr size_t DIR_LEN = 13;
+  char* const name = path + DIR_LEN;
+  for (auto entry = root.openNextFile(); entry; entry = root.openNextFile()) {
+    name[0] = '\0';
+    entry.getName(name, sizeof(path) - DIR_LEN);
+    const bool isCache = entry.isDirectory() && isBookCacheDirectoryName(name);
+    entry.close();  // Close before attempting to delete
+    if (!isCache) continue;
+    if (Storage.removeDir(path)) {
+      removed++;
+    } else {
+      LOG_ERR("BookCache", "Failed to remove: %s", path);
+      failed++;
+    }
+  }
+
+  LOG_DBG("BookCache", "Cache cleared: %d removed, %d failed", removed, failed);
+  return failed == 0;
+}
+
 void clearBookCache(const std::string& path) {
   if (FsHelpers::hasReflowableBookExtension(path)) {
     Epub(path, "/.crosspoint").clearCache();

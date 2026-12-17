@@ -27,7 +27,8 @@ control does not help someone read, it should not be there.**
 - **Sheets turn pages, full screens scroll.** A sheet that covers only part of
   the screen turns pages instead of scrolling. A reader menu sheet is at most 60% of the screen
   height in portrait and 80% in landscape; rows that don't fit go to the next
-  page with the bottom pager, spread evenly over the fewest pages. A list that
+  page with the pager (the bottom row in portrait, the right of the title row
+  in landscape), spread evenly over the fewest pages. A list that
   fills the screen from top to bottom (chapters, the Unread and Finished
   shelves) scrolls instead, with no pager. A scroll step is one fast refresh,
   never a full one.
@@ -35,10 +36,10 @@ control does not help someone read, it should not be there.**
   updates live as a setting changes, so the reader sees the result, not a
   preview.
 - **Preview only where it helps.** A reader menu sheet whose changes you need to
-  see on the page (the pickers that change how the text looks, and the Font
-  sheet) shows the live,
-  undimmed book with no header. Every other sheet (lists, navigation, actions,
-  page turning, dictionary) shows the status row, the menu header and the dimmed
+  see on the page (the Font, Spacing & layout and Advanced settings sheets, and
+  the pickers that change how the page looks) shows the live, undimmed book with
+  no header. Every other sheet (the main menu, navigation, actions, page
+  turning, dictionary) shows the status row, the menu header and the dimmed
   book.
 - **Real type.** Text uses TrueType: the built-in Allo typeface or any `.ttf`
   or `.otf` on the memory card, including variable fonts. Do not add bitmap

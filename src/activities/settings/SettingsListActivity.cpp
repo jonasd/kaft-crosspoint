@@ -11,6 +11,7 @@
 #include "MappedInputManager.h"
 #include "SettingsActivity.h"
 #include "activities/home/FileBrowserActivity.h"
+#include "activities/plugins/PluginCatalogActivity.h"
 #include "components/MaskIcon.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
@@ -96,8 +97,8 @@ void SettingsListActivity::rebuildRows() {
   };
   // Browse files is the only way into the file browser on touch.
   add(Row::Files, tr(STR_BROWSE_FILES), icon_folder_32);
-  // Plugins live here, not on Home, while the tab bar is shown.
-  if (NavTabBar::extraEntries(renderer).settingsPlugins) {
+  // Kaft has no Home menu, so this row is the only way into Plugins.
+  if (SETTINGS.pluginsEnabled) {
     auto& plugins = add(Row::Plugins, tr(STR_PLUGINS), icon_blocks_32);
     plugins.value = pluginCount_.c_str();
   }
@@ -161,7 +162,16 @@ void SettingsListActivity::activateIndex(const int index) {
       }
       return;
     case Row::Plugins:
-      activityManager.goToPlugins();
+      // A child of Settings too: Back on the plugin list returns here, not home.
+      if (auto activity = makeUniqueNoThrow<PluginCatalogActivity>(renderer, mappedInput, /*rootMode=*/false)) {
+        startActivityForResult(std::move(activity), [this](const ActivityResult&) {
+          countPlugins();  // A plugin may have been uninstalled.
+          rebuildRows();
+          requestUpdate();
+        });
+      } else {
+        LOG_ERR("SETTINGS", "OOM: PluginCatalogActivity");
+      }
       return;
     case Row::Section:
       openSection(rowSections_[index]);
@@ -179,6 +189,7 @@ void SettingsListActivity::openSection(const SettingsSection section) {
   startActivityForResult(std::move(activity), [this, section](const ActivityResult&) {
     if (section == SettingsSection::Network) countPlugins();
     rebuildRows();
+    nav.selected = rowOf(section);  // The Plugins row may have come or gone.
     // A theme change inside the section must restyle this screen too.
     resetUi();
     requestUpdate();

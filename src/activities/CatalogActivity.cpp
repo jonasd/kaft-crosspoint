@@ -12,6 +12,9 @@
 #include "activities/network/WifiSelectionActivity.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/CatalogScreens.h"
+#include "components/StatusLine.h"
+#include "components/StatusMessage.h"
+#include "components/UITheme.h"
 #include "components/icons/search32.h"
 
 void CatalogActivity::onEnter() {
@@ -21,11 +24,17 @@ void CatalogActivity::onEnter() {
 }
 
 void CatalogActivity::onExit() {
+  if (ownsStatusLine) statusline::clear();
+  ownsStatusLine = false;
   Activity::onExit();
   if (WiFi.getMode() != WIFI_MODE_NULL) {
     WiFi.disconnect(false);
     delay(30);
-    silentRestart();
+    if (exitToSettings) {
+      silentRestartToSettingsList();
+    } else {
+      silentRestart();
+    }
   }
 }
 
@@ -33,7 +42,26 @@ bool CatalogActivity::wifiConnected() {
   return WiFi.status() == WL_CONNECTED && WiFi.localIP() != IPAddress(0, 0, 0, 0);
 }
 
+BaseTheme::EmptyIcon CatalogActivity::errorIconFor(const StrId message) const {
+  switch (message) {
+    case StrId::STR_SET_CREDENTIALS_FIRST:
+    case StrId::STR_OPDS_AUTH_FAILED:
+    case StrId::STR_FEED_UNAUTHORIZED:
+    case StrId::STR_PLUGIN_AUTH_FAILED:
+      return BaseTheme::EmptyIcon::Lock;
+    case StrId::STR_WIFI_CONN_FAILED:
+      return BaseTheme::EmptyIcon::WifiFailed;
+    case StrId::STR_NO_ENTRIES:
+      return BaseTheme::EmptyIcon::List;
+    case StrId::STR_PLUGIN_MANIFEST_INVALID:
+      return BaseTheme::EmptyIcon::Plugins;
+    default:
+      return BaseTheme::EmptyIcon::Cloud;
+  }
+}
+
 void CatalogActivity::fail(const StrId message, const std::string& detail) {
+  errorIcon = errorIconFor(message);
   state = State::ERROR;
   // One assignment: a render may read errorMessage once the state is ERROR.
   errorMessage = detail.empty() ? std::string(I18N.get(message)) : std::string(I18N.get(message)) + " (" + detail + ")";
@@ -109,6 +137,19 @@ bool CatalogActivity::handleCustomInput() {
   if (state == State::ERROR) {
     // Back first: a header back tap is also a screen tap, which means Retry here.
     int x = 0, y = 0;
+    if (UITheme::getInstance().isKaft()) {
+      // Kaft shows a Retry button: only it (or Confirm) retries, a tap elsewhere does nothing.
+      const StatusConfirm answer = statusConfirmInput(renderer, mappedInput);
+      if (answer == StatusConfirm::Cancel) {
+        onBackButton();
+      } else if (answer == StatusConfirm::Confirm) {
+        if (wifiConnected())
+          retryBrowse();
+        else
+          launchWifiSelection();
+      }
+      return true;
+    }
     if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
       onBackButton();
     } else if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) || mappedInput.wasScreenTapped(x, y)) {
@@ -160,6 +201,14 @@ void CatalogActivity::onDownloadProgress(const size_t downloaded, const size_t t
   mappedInput.update(true);
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) cancelDownload = true;
   if (mappedInput.wasHomeGesture()) cancelDownload = goHomeAfterCancel = true;
+  if (UITheme::getInstance().isKaft()) {
+    // The Kaft download screen's Cancel is drawn, not a ui-kit button.
+    int tx = 0, ty = 0;
+    if (mappedInput.wasScreenTapped(tx, ty)) {
+      const Rect b = statusButtonRect(renderer);
+      if (tx >= b.x && tx < b.x + b.width && ty >= b.y && ty < b.y + b.height) cancelDownload = true;
+    }
+  }
   routeTouch(mappedInput);
   const int percent = total > 0 ? static_cast<int>(static_cast<uint64_t>(downloaded) * 100 / total) : 0;
   const unsigned long now = millis();
@@ -215,7 +264,32 @@ void CatalogActivity::finishDownload(const HttpDownloader::DownloadError result,
   }
 }
 
+// Kaft has no loading screen: while the catalog connects or loads, the message shows in the header's
+// status line (without the trailing "...") over an empty page.
+bool CatalogActivity::kaftLoading() const {
+  return UITheme::getInstance().isKaft() && (state == State::CHECK_WIFI || state == State::LOADING);
+}
+
+void CatalogActivity::syncStatusLine() {
+  if (kaftLoading()) {
+    std::string text = statusMessage;
+    while (!text.empty() && text.back() == '.') text.pop_back();
+    if (text.size() >= 3 && text.compare(text.size() - 3, 3, "\xE2\x80\xA6") == 0) text.resize(text.size() - 3);
+    statusline::set(text.c_str());
+    ownsStatusLine = true;
+  } else if (ownsStatusLine) {
+    statusline::clear();
+    ownsStatusLine = false;
+  }
+}
+
+void CatalogActivity::dropStatusLine() {
+  if (ownsStatusLine) statusline::clear();
+  ownsStatusLine = false;
+}
+
 void CatalogActivity::screenHeader(UiScreen& screen, const char* title) {
+  syncStatusLine();
   const bool search = state == State::BROWSING && hasSearch();
   catalogScreenHeader(screen, renderer, title,
                       search ? freeink::ui::bitmapFromIcon(icon_search_32) : freeink::ui::BitmapRef{},
@@ -225,10 +299,27 @@ void CatalogActivity::screenHeader(UiScreen& screen, const char* title) {
 bool CatalogActivity::buildStatusScreen(UiScreen& screen, const bool boldError, const bool showDownloadTotal) {
   switch (state) {
     case State::DOWNLOADING:
+      if (UITheme::getInstance().isKaft()) {
+        // As the firmware update's "Updating" screen, under a cloud icon: title, item, bar, and Cancel in
+        // the bottom band.
+        const Rect area = statusMessageArea(renderer, true);
+        const int y = drawStatusMessage(renderer, area, tr(STR_DOWNLOADING), statusMessage.c_str(),
+                                        downloadTotal > 0 ? statusProgressReserve(renderer) : 0, MessageIcon::Cloud);
+        if (downloadTotal > 0) {
+          drawStatusProgress(renderer, area, y,
+                             static_cast<int>(static_cast<uint64_t>(downloadProgress) * 100 / downloadTotal));
+        }
+        drawStatusButton(renderer, tr(STR_CANCEL));
+        break;
+      }
       catalogDownloadScreen(screen, statusMessage.c_str(), downloadProgress, showDownloadTotal ? downloadTotal : 0,
                             ACTION_CANCEL);
       break;
     case State::ERROR:
+      if (UITheme::getInstance().isKaft()) {
+        drawMessageScreen(renderer, errorIcon, tr(STR_ERROR_TITLE), errorMessage.c_str(), tr(STR_RETRY), true);
+        break;
+      }
       if (mappedInput.hasTouch()) {
         catalogCenteredBlock(screen, {{tr(STR_ERROR_MSG), boldError}, {errorMessage.c_str()}, {tr(STR_TAP_TO_RETRY)}});
       } else {
@@ -239,6 +330,7 @@ bool CatalogActivity::buildStatusScreen(UiScreen& screen, const bool boldError, 
     case State::WIFI_SELECTION:
     case State::SEARCH_INPUT:
     case State::LOADING:
+      if (kaftLoading()) break;  // the status line carries it
       screen.centeredText(statusMessage.c_str(), screen.theme().bodyText);
       break;
     default:

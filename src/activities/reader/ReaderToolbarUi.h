@@ -135,6 +135,8 @@ class ReaderToolbarUi : public UiAppHost {
   // height (kMaxSheetPercentLandscape when wider than tall). rowBudget() is the
   // height left for its rows (below the back header, above the bezel inset and,
   // with a pager, the pager row); rowHeight() is the height buildSheet() gives a row item.
+  // When wider than tall the pager sits in the title row and takes no height.
+  static bool pagerInTitleRow(const GfxRenderer& renderer);
   static constexpr int kMaxSheetPercent = 60;
   static constexpr int kMaxSheetPercentLandscape = 80;
   static int rowBudget(const GfxRenderer& renderer, bool withPager, bool overPage = true);
@@ -154,6 +156,8 @@ class ReaderToolbarUi : public UiAppHost {
   static void onAction(const freeink::ui::ActionEvent& event, void* user);
   static bool isTouchOnly(Kind kind);
   void buildSheet(UiScreen& screen);
+  // Height a sheet's bottom pager row takes: 0 without one.
+  static int pagerRowHeight(const GfxRenderer& renderer, bool withPager);
 
   GfxRenderer& gfx_;
   Sheet sheet_;

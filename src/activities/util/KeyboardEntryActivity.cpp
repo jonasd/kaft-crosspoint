@@ -11,7 +11,9 @@
 #include "KeyboardLayoutSet.h"
 #include "MappedInputManager.h"
 #include "components/MaskIcon.h"
+#include "components/icons/kaftIcons.h"
 #include "components/UITheme.h"
+#include "UiFontIds.h"
 #include "fontIds.h"
 
 namespace fui = freeink::ui;
@@ -563,13 +565,30 @@ std::string KeyboardEntryActivity::displayTextForCurrentState() const {
   return displayText;
 }
 
+namespace {
+// Figma "Rename file", in design px.
+constexpr int KAFT_FIELD_TOP = 32;     // below the header
+constexpr int KAFT_FIELD_SIDE = 32;    // from the screen edge
+constexpr int KAFT_FIELD_HEIGHT = 48;
+constexpr int KAFT_FIELD_INSET = 14;   // box edge to text
+constexpr int KAFT_TEXT_GAP = 8;       // text to clear button or password toggle
+constexpr int KAFT_CLEAR_BOX = 40;
+constexpr int KAFT_CLEAR_PAD = 4;      // clear button from the box's right and top
+constexpr int KAFT_CARET_HEIGHT = 28;
+constexpr int KAFT_HINT_BAND = 50;
+
+// Kaft types in Allo Medium 20 (the key label face: its Bold style); other themes keep UI 12.
+int fieldFont() { return GUI.hasKeyboard() ? UI_KEY_FONT_ID : UI_12_FONT_ID; }
+EpdFontFamily::Style fieldStyle() { return GUI.hasKeyboard() ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR; }
+}  // namespace
+
 int KeyboardEntryActivity::measureRange(std::string& s, const int start, const int end) const {
   if (end <= start) return 0;
   // s[end] is writable even at s.length() (the terminator slot); only '\0' may
   // be written there, which is exactly what the measurement needs.
   const char saved = s[end];
   s[end] = '\0';
-  const int width = renderer.getTextAdvanceX(UI_12_FONT_ID, s.c_str() + start, EpdFontFamily::REGULAR);
+  const int width = renderer.getTextAdvanceX(fieldFont(), s.c_str() + start, fieldStyle());
   s[end] = saved;
   return width;
 }
@@ -610,10 +629,190 @@ int KeyboardEntryActivity::lineBreakEnd(std::string& s, const int start, const i
   return best < firstCharEnd ? firstCharEnd : best;
 }
 
+bool KeyboardEntryActivity::showsClearButton() const {
+  return GUI.hasKeyboard() && inputType != InputType::Password && !text.empty();
+}
+
+// Figma "Rename file" field: a 48 design px box 32 below the header and 32 in
+// from the sides; text 14 in from its edge; the clear button a 40 design px
+// square 4 in from the right and top.
+KeyboardEntryActivity::KaftField KeyboardEntryActivity::kaftField() const {
+  const auto& metrics = UITheme::getInstance().getMetrics();
+  const Rect content = UITheme::getContentArea(renderer);
+  const int side = designToLogical(renderer, KAFT_FIELD_SIDE);
+  const int height = designToLogical(renderer, KAFT_FIELD_HEIGHT);
+  const int inset = designToLogical(renderer, KAFT_FIELD_INSET);
+  const int clear = designToLogical(renderer, KAFT_CLEAR_BOX);
+  const int pad = designToLogical(renderer, KAFT_CLEAR_PAD);
+  KaftField g;
+  g.box = fui::Rect{static_cast<int16_t>(content.x + side),
+                    static_cast<int16_t>(metrics.topPadding + metrics.headerHeight +
+                                         designToLogical(renderer, KAFT_FIELD_TOP)),
+                    static_cast<int16_t>(content.width - 2 * side), static_cast<int16_t>(height)};
+  g.clear = fui::Rect{static_cast<int16_t>(g.box.x + g.box.width - pad - clear), static_cast<int16_t>(g.box.y + pad),
+                      static_cast<int16_t>(clear), static_cast<int16_t>(clear)};
+  g.textLeft = g.box.x + inset;
+  const int gap = designToLogical(renderer, KAFT_TEXT_GAP);
+  if (inputType == InputType::Password) {
+    const int toggle = std::max(renderer.getTextWidth(fieldFont(), "[abc]", fieldStyle()),
+                                renderer.getTextWidth(fieldFont(), "[***]", fieldStyle()));
+    g.toggleWidth = toggle;
+    g.textRight = g.box.x + g.box.width - inset - toggle - gap;
+  } else if (showsClearButton()) {
+    g.textRight = g.clear.x - gap;
+  } else {
+    g.textRight = g.box.x + g.box.width - inset;
+  }
+  return g;
+}
+
+fui::Rect KeyboardEntryActivity::clearButtonRect() const { return kaftField().clear; }
+
+// The slice of the text the one-line field shows: from the start while the
+// caret fits, else scrolled so the caret sits at the right end.
+KeyboardEntryActivity::KaftView KeyboardEntryActivity::kaftView(std::string& s, const KaftField& g) const {
+  const int maxWidth = g.textRight - g.textLeft;
+  const int cursor = static_cast<int>(std::min(cursorPos, s.length()));
+  int start = 0;
+  while (start < cursor && measureRange(s, start, cursor) > maxWidth) {
+    start = static_cast<int>(utf8Next(s, static_cast<size_t>(start)));
+  }
+  KaftView v;
+  v.start = start;
+  v.end = lineBreakEnd(s, start, maxWidth);
+  v.width = measureRange(s, v.start, v.end);
+  v.rtl = rangeIsRtl(s, v.start, v.end);
+  return v;
+}
+
+bool KeyboardEntryActivity::kaftCursorFromPoint(const int x, const int y, size_t& position) const {
+  const KaftField g = kaftField();
+  if (y < g.box.y || y >= g.box.y + g.box.height || x < g.box.x || x >= g.box.x + g.box.width) return false;
+  std::string displayText = displayTextForCurrentState();
+  const KaftView v = kaftView(displayText, g);
+  if (x <= g.textLeft) {
+    position = static_cast<size_t>(v.rtl ? v.end : v.start);
+    return true;
+  }
+  if (x >= g.textLeft + v.width) {
+    position = static_cast<size_t>(v.rtl ? v.start : v.end);
+    return true;
+  }
+  int previousWidth = 0;
+  for (int i = v.start; i < v.end;) {
+    const int next = static_cast<int>(utf8Next(displayText, static_cast<size_t>(i)));
+    const int nextWidth = measureRange(displayText, v.start, next);
+    const int halfAdvance = (nextWidth - previousWidth) / 2;
+    const int midpoint =
+        v.rtl ? g.textLeft + v.width - previousWidth - halfAdvance : g.textLeft + previousWidth + halfAdvance;
+    if ((v.rtl && x >= midpoint) || (!v.rtl && x < midpoint)) {
+      position = static_cast<size_t>(i);
+      return true;
+    }
+    previousWidth = nextWidth;
+    i = next;
+  }
+  position = static_cast<size_t>(v.end);
+  return true;
+}
+
+// Box, clear button, one line of text with its caret, and the password toggle.
+void KeyboardEntryActivity::drawKaftField(std::string& displayText) {
+  const KaftField g = kaftField();
+  const bool isPassword = inputType == InputType::Password;
+  GUI.drawTextField(renderer, Rect{g.box.x, g.box.y, g.box.width, g.box.height}, 0, cursorMode);
+  if (showsClearButton()) {
+    GUI.drawTextFieldClear(renderer, Rect{g.clear.x, g.clear.y, g.clear.width, g.clear.height});
+  }
+
+  const int font = fieldFont();
+  const EpdFontFamily::Style style = fieldStyle();
+  const int lineHeight = renderer.getLineHeight(font);
+  const int lineY = g.box.y + (g.box.height - lineHeight) / 2;
+  const KaftView v = kaftView(displayText, g);
+  const std::string lineText = displayText.substr(v.start, v.end - v.start);
+
+  const size_t cursor = std::min(cursorPos, displayText.length());
+  const size_t cursorBytes = cursor < text.length() ? utf8Next(text, cursor) - cursor : 0;
+  char cursorChar[8] = {};
+  char displayCursorChar[8] = {};
+  if (cursorBytes > 0) {
+    const size_t n = std::min(cursorBytes, sizeof(cursorChar) - 1);
+    memcpy(cursorChar, text.data() + cursor, n);
+    memcpy(displayCursorChar, displayText.data() + cursor, n);
+  }
+  const int cursorCharWidth =
+      std::max(6, cursorBytes > 0 ? renderer.getTextWidth(font, cursorChar, style) : 0);
+
+  // Caret x: advance of the text before it (from the right edge for right-to-left lines).
+  const int beforeWidth =
+      cursor > static_cast<size_t>(v.start) ? measureRange(displayText, v.start, static_cast<int>(cursor)) : 0;
+  int cursorX = v.rtl ? g.textLeft + v.width - beforeWidth : g.textLeft + beforeWidth;
+  if (cursorBytes > 0 && !v.rtl) {
+    const std::string through = displayText.substr(v.start, cursor - v.start) + displayCursorChar;
+    const int throughWidth = renderer.getTextAdvanceX(font, through.c_str(), style);
+    const int charAdvance = renderer.getTextAdvanceX(font, displayCursorChar, style);
+    cursorX += throughWidth - beforeWidth - charAdvance;  // kerning with the previous letter
+  }
+
+  const bool blockCursor = cursorMode && !togglePos;
+  if (blockCursor && isPassword && !passwordVisible && cursor >= static_cast<size_t>(v.start)) {
+    // Skip the slot under the block; its real letter is drawn over the block below.
+    renderer.drawText(font, g.textLeft, lineY, displayText.substr(v.start, cursor - v.start).c_str(), true, style);
+    const int after = static_cast<int>(cursor + cursorBytes);
+    if (after < v.end) {
+      renderer.drawText(font, cursorX + cursorCharWidth, lineY, displayText.substr(after, v.end - after).c_str(), true,
+                        style);
+    }
+  } else {
+    renderer.drawText(font, g.textLeft, lineY, lineText.c_str(), true, style);
+  }
+
+  if (blockCursor) {
+    constexpr int blockPadding = 1;
+    renderer.fillRect(cursorX - blockPadding, lineY, cursorCharWidth + blockPadding * 2, lineHeight, true);
+    if (cursorBytes > 0) renderer.drawText(font, cursorX, lineY, cursorChar, false, style);
+  } else {
+    // Figma: 2 x 28 design px bar.
+    const int caretH = designToLogical(renderer, KAFT_CARET_HEIGHT);
+    renderer.fillRect(cursorX, g.box.y + (g.box.height - caretH) / 2, designToLogical(renderer, 2), caretH, true);
+  }
+
+  if (isPassword) {
+    const char* label = passwordVisible ? "[***]" : "[abc]";
+    const int w = renderer.getTextWidth(font, label, style);
+    const int x = g.box.x + g.box.width - designToLogical(renderer, KAFT_FIELD_INSET) - w;
+    if (cursorMode && togglePos) {
+      renderer.fillRect(x - 2, lineY, w + 5, lineHeight, true);
+      renderer.drawText(font, x, lineY, label, false, style);
+    } else {
+      renderer.drawText(font, x, lineY, label, true, style);
+    }
+  }
+
+  if (hintVisible && cursorMode && !text.empty()) {
+    const int hintLh = renderer.getLineHeight(SMALL_FONT_ID);
+    int y = g.box.y + g.box.height + designToLogical(renderer, 16);
+    if (isPassword && togglePos) {
+      renderer.drawCenteredText(
+          SMALL_FONT_ID, y, passwordVisible ? tr(STR_KB_HINT_TOGGLE_HIDE_PASSWORD) : tr(STR_KB_HINT_TOGGLE_SHOW_PASSWORD),
+          true);
+      renderer.drawCenteredText(SMALL_FONT_ID, y + hintLh, tr(STR_KB_HINT_RETURN_CURSOR), true);
+    } else {
+      renderer.drawCenteredText(SMALL_FONT_ID, y, tr(STR_KB_HINT_MOVE_CURSOR), true);
+      if (isPassword) {
+        renderer.drawCenteredText(SMALL_FONT_ID, y + hintLh,
+                                  passwordVisible ? tr(STR_KB_HINT_HIDE_PASSWORD) : tr(STR_KB_HINT_SHOW_PASSWORD), true);
+      }
+    }
+  }
+}
+
 bool KeyboardEntryActivity::cursorPositionFromPoint(const int x, const int y, size_t& position) const {
   // Key taps are the overwhelmingly common case; they land on the keyboard,
   // never the text field, so skip the wrap/measure work entirely.
   if (y >= keyboardRect().y) return false;
+  if (GUI.hasKeyboard()) return kaftCursorFromPoint(x, y, position);
 
   const auto& metrics = UITheme::getInstance().getMetrics();
   // Text and cursor hit-testing live in the same bezel-safe content box the
@@ -718,6 +917,20 @@ void KeyboardEntryActivity::loop() {
   int ty = 0;
 
   size_t touchedCursorPos = 0;
+  if (mappedInput.wasScreenTapped(tx, ty) && !accentOpen && showsClearButton()) {
+    const fui::Rect r = clearButtonRect();
+    if (tx >= r.x && tx < r.x + r.width && ty >= r.y && ty < r.y + r.height) {
+      haptic_feedback::touchAction();
+      text.clear();
+      cursorPos = 0;
+      cursorMode = false;
+      togglePos = false;
+      hintVisible = false;
+      touchRouter.reset();
+      requestUpdate();
+      return;
+    }
+  }
   if (mappedInput.wasScreenTapped(tx, ty) && !accentOpen && cursorPositionFromPoint(tx, ty, touchedCursorPos)) {
     haptic_feedback::touchAction();
     cursorPos = std::min(touchedCursorPos, text.length());
@@ -977,7 +1190,12 @@ void KeyboardEntryActivity::render(RenderLock&&) {
   const Rect content = UITheme::getContentArea(renderer);  // bezel-safe content bounds
   const auto& metrics = UITheme::getInstance().getMetrics();
 
-  GUI.drawHeader(renderer, Rect{0, metrics.topPadding, pageWidth, metrics.headerHeight}, title.c_str());
+  const Rect headerBand{0, metrics.topPadding, pageWidth, metrics.headerHeight};
+  if (headerValue.empty()) {
+    GUI.drawHeader(renderer, headerBand, title.c_str());
+  } else {
+    GUI.drawValueHeader(renderer, headerBand, title.c_str(), headerValue.c_str());
+  }
 
   const int lineHeight = renderer.getLineHeight(UI_12_FONT_ID);
   const int inputStartY = metrics.topPadding + metrics.headerHeight + metrics.verticalSpacing +
@@ -987,158 +1205,162 @@ void KeyboardEntryActivity::render(RenderLock&&) {
   std::string displayText = displayTextForCurrentState();
 
   const bool isPassword = (inputType == InputType::Password);
-  // Field text/cursor share the bezel-safe content box the underline and
-  // keyboard use (matches cursorPositionFromPoint); content.x offsets them past
-  // the bezel on inset panels (EEGO A4).
-  int availableWidth = content.width;
-  if (gpio.deviceIsX3()) {
-    availableWidth -= 2 * metrics.sideButtonHintsWidth;
-  }
-  const int effectiveMargin = (content.width - availableWidth * metrics.keyboardTextFieldWidthPercent / 100) / 2;
-  const int textLeft = content.x + effectiveMargin;
-  const int toggleGap = isPassword ? 4 : 0;
-  const int toggleReserve = isPassword ? std::max(renderer.getTextWidth(UI_12_FONT_ID, "[abc]"),
-                                                  renderer.getTextWidth(UI_12_FONT_ID, "[***]")) +
-                                             toggleGap
-                                       : 0;
-  const int textAreaWidth = content.width - 2 * effectiveMargin - toggleReserve;
-  const int maxLineWidth = textAreaWidth;
-  const bool centerText = metrics.keyboardCenteredText;
-
-  // The cursor spans a whole code point: a lone byte of it renders as a replacement glyph.
-  // Masking is per byte, so displayText keeps text's length and the same span applies to both.
-  const size_t cursorCharBytes = (cursorPos < text.length()) ? utf8Next(text, cursorPos) - cursorPos : 0;
-  char cursorChar[8] = {};         // the character under the cursor
-  char displayCursorChar[8] = {};  // same span of displayText, masked for passwords
-  if (cursorCharBytes > 0) {
-    const size_t n = std::min(cursorCharBytes, sizeof(cursorChar) - 1);
-    memcpy(cursorChar, text.data() + cursorPos, n);
-    memcpy(displayCursorChar, displayText.data() + cursorPos, n);
-  }
-
-  int cursorCharWidth = 6;
-  if (cursorCharBytes > 0) {
-    int w = renderer.getTextWidth(UI_12_FONT_ID, cursorChar);
-    if (w > cursorCharWidth) cursorCharWidth = w;
-  }
-
-  int lineStartIdx = 0;
-  int textWidth = 0;
-  int cursorPixelX = textLeft;
-  int cursorLineY = inputStartY;
-  bool cursorDrawn = false;
-
-  while (true) {
-    const int lineEndIdx = lineBreakEnd(displayText, lineStartIdx, maxLineWidth);
-    const std::string lineText = displayText.substr(lineStartIdx, lineEndIdx - lineStartIdx);
-    textWidth = renderer.getTextAdvanceX(UI_12_FONT_ID, lineText.c_str(), EpdFontFamily::REGULAR);
-    {
-      const bool isRtl = rangeIsRtl(displayText, lineStartIdx, lineEndIdx);
-      const int lineStartX = centerText ? textLeft + (maxLineWidth - textWidth) / 2 : textLeft;
-      const bool isLastLine = (lineEndIdx == static_cast<int>(displayText.length()));
-      bool isCursorLine = false;
-      if (!cursorDrawn && cursorPos >= lineStartIdx &&
-          (isLastLine ? cursorPos <= lineEndIdx : cursorPos < lineEndIdx)) {
-        std::string beforeCursor;
-        if (isPassword && !passwordVisible && cursorMode) {
-          beforeCursor = std::string(cursorPos - lineStartIdx, '*');
-        } else {
-          beforeCursor = displayText.substr(lineStartIdx, cursorPos - lineStartIdx);
-        }
-        int beforeWidth = renderer.getTextAdvanceX(UI_12_FONT_ID, beforeCursor.c_str(), EpdFontFamily::REGULAR);
-        int throughCursorWidth = beforeWidth;
-        int kernOffset = 0;
-        if (cursorCharBytes > 0) {
-          std::string beforeAndCursor = beforeCursor + displayCursorChar;
-          throughCursorWidth = renderer.getTextAdvanceX(UI_12_FONT_ID, beforeAndCursor.c_str(), EpdFontFamily::REGULAR);
-          int charAdvance = renderer.getTextAdvanceX(UI_12_FONT_ID, displayCursorChar, EpdFontFamily::REGULAR);
-          kernOffset = throughCursorWidth - beforeWidth - charAdvance;
-        }
-        if (isRtl) {
-          const int logicalWidth = cursorMode && cursorCharBytes > 0 ? throughCursorWidth : beforeWidth;
-          cursorPixelX = lineStartX + textWidth - logicalWidth;
-        } else {
-          cursorPixelX = lineStartX + beforeWidth + kernOffset;
-        }
-        cursorLineY = inputStartY + inputHeight;
-        cursorDrawn = true;
-        isCursorLine = true;
-      }
-
-      if (isCursorLine && cursorMode && isPassword && !passwordVisible && !togglePos) {
-        // Draw text in 3 parts to avoid block cursor overflowing onto next char.
-        // displayText uses '*' for all chars; actual char may be wider than '*'.
-        // Part 1: chars before cursor position
-        const std::string part1 = displayText.substr(lineStartIdx, cursorPos - lineStartIdx);
-        renderer.drawText(UI_12_FONT_ID, lineStartX, inputStartY + inputHeight, part1.c_str());
-        // Part 2: skip cursor slot (block + actual char drawn later)
-        // Part 3: chars after cursor position (skip char under cursor), starting at cursorPixelX + cursorCharWidth
-        const int afterStart = static_cast<int>(cursorPos + cursorCharBytes);
-        const int afterEnd = lineEndIdx;
-        if (afterStart < afterEnd) {
-          const std::string part3 = displayText.substr(afterStart, afterEnd - afterStart);
-          renderer.drawText(UI_12_FONT_ID, cursorPixelX + cursorCharWidth, inputStartY + inputHeight, part3.c_str());
-        }
-      } else {
-        renderer.drawText(UI_12_FONT_ID, lineStartX, inputStartY + inputHeight, lineText.c_str());
-      }
-      if (lineEndIdx == static_cast<int>(displayText.length())) {
-        break;
-      }
-
-      inputHeight += lineHeight;
-      lineStartIdx = lineEndIdx;
+  if (GUI.hasKeyboard()) {
+    drawKaftField(displayText);
+  } else {
+    // Field text/cursor share the bezel-safe content box the underline and
+    // keyboard use (matches cursorPositionFromPoint); content.x offsets them past
+    // the bezel on inset panels (EEGO A4).
+    int availableWidth = content.width;
+    if (gpio.deviceIsX3()) {
+      availableWidth -= 2 * metrics.sideButtonHintsWidth;
     }
-  }
+    const int effectiveMargin = (content.width - availableWidth * metrics.keyboardTextFieldWidthPercent / 100) / 2;
+    const int textLeft = content.x + effectiveMargin;
+    const int toggleGap = isPassword ? 4 : 0;
+    const int toggleReserve = isPassword ? std::max(renderer.getTextWidth(UI_12_FONT_ID, "[abc]"),
+                                                    renderer.getTextWidth(UI_12_FONT_ID, "[***]")) +
+                                               toggleGap
+                                         : 0;
+    const int textAreaWidth = content.width - 2 * effectiveMargin - toggleReserve;
+    const int maxLineWidth = textAreaWidth;
+    const bool centerText = metrics.keyboardCenteredText;
 
-  const int fieldWidth = (inputHeight > 0) ? maxLineWidth : textWidth;
-  const int lineMargin = effectiveMargin;
-  GUI.drawTextField(renderer, Rect{content.x, inputStartY, content.width, inputHeight}, fieldWidth, cursorMode,
-                    lineMargin, content.width - 2 * lineMargin);
-
-  if (cursorMode && !togglePos && cursorPos <= displayText.length()) {
-    static constexpr int blockPadding = 1;
-    renderer.fillRect(cursorPixelX - blockPadding, cursorLineY, cursorCharWidth + blockPadding * 2, lineHeight, true);
+    // The cursor spans a whole code point: a lone byte of it renders as a replacement glyph.
+    // Masking is per byte, so displayText keeps text's length and the same span applies to both.
+    const size_t cursorCharBytes = (cursorPos < text.length()) ? utf8Next(text, cursorPos) - cursorPos : 0;
+    char cursorChar[8] = {};         // the character under the cursor
+    char displayCursorChar[8] = {};  // same span of displayText, masked for passwords
     if (cursorCharBytes > 0) {
-      renderer.drawText(UI_12_FONT_ID, cursorPixelX, cursorLineY, cursorChar, false);
+      const size_t n = std::min(cursorCharBytes, sizeof(cursorChar) - 1);
+      memcpy(cursorChar, text.data() + cursorPos, n);
+      memcpy(displayCursorChar, displayText.data() + cursorPos, n);
     }
-  } else if (cursorPos <= displayText.length()) {
-    // A plain 2 design px bar, the height of the line.
-    renderer.fillRect(cursorPixelX, cursorLineY, designToLogical(renderer, 2), lineHeight, true);
-  }
 
-  if (isPassword) {
-    const char* toggleLabel = passwordVisible ? "[***]" : "[abc]";
-    const int toggleWidth = renderer.getTextWidth(UI_12_FONT_ID, toggleLabel);
-    const int toggleX = content.x + content.width - effectiveMargin - toggleWidth;
-    const int toggleY = inputStartY + inputHeight;
-    const bool toggleSelected = cursorMode && togglePos;
-
-    if (toggleSelected) {
-      renderer.fillRect(toggleX - 2, toggleY, toggleWidth + 5, lineHeight + 3, true);
-      renderer.drawText(UI_12_FONT_ID, toggleX, toggleY, toggleLabel, false);
-    } else {
-      renderer.drawText(UI_12_FONT_ID, toggleX, toggleY, toggleLabel, true);
+    int cursorCharWidth = 6;
+    if (cursorCharBytes > 0) {
+      int w = renderer.getTextWidth(UI_12_FONT_ID, cursorChar);
+      if (w > cursorCharWidth) cursorCharWidth = w;
     }
-  }
 
-  if (hintVisible && cursorMode && !text.empty()) {
-    const int hintLh = renderer.getLineHeight(SMALL_FONT_ID);
-    const int underlineY = inputStartY + inputHeight + lineHeight + metrics.verticalSpacing;
-    const int hintY = underlineY + 4;
-    int hintLineY = hintY;
-    if (inputType == InputType::Password && togglePos) {
-      renderer.drawCenteredText(
-          SMALL_FONT_ID, hintLineY,
-          passwordVisible ? tr(STR_KB_HINT_TOGGLE_HIDE_PASSWORD) : tr(STR_KB_HINT_TOGGLE_SHOW_PASSWORD), true);
-      hintLineY += hintLh;
-      renderer.drawCenteredText(SMALL_FONT_ID, hintLineY, tr(STR_KB_HINT_RETURN_CURSOR), true);
-    } else {
-      renderer.drawCenteredText(SMALL_FONT_ID, hintLineY, tr(STR_KB_HINT_MOVE_CURSOR), true);
-      hintLineY += hintLh;
-      if (inputType == InputType::Password) {
-        const char* passTip = passwordVisible ? tr(STR_KB_HINT_HIDE_PASSWORD) : tr(STR_KB_HINT_SHOW_PASSWORD);
-        renderer.drawCenteredText(SMALL_FONT_ID, hintLineY, passTip, true);
+    int lineStartIdx = 0;
+    int textWidth = 0;
+    int cursorPixelX = textLeft;
+    int cursorLineY = inputStartY;
+    bool cursorDrawn = false;
+
+    while (true) {
+      const int lineEndIdx = lineBreakEnd(displayText, lineStartIdx, maxLineWidth);
+      const std::string lineText = displayText.substr(lineStartIdx, lineEndIdx - lineStartIdx);
+      textWidth = renderer.getTextAdvanceX(UI_12_FONT_ID, lineText.c_str(), EpdFontFamily::REGULAR);
+      {
+        const bool isRtl = rangeIsRtl(displayText, lineStartIdx, lineEndIdx);
+        const int lineStartX = centerText ? textLeft + (maxLineWidth - textWidth) / 2 : textLeft;
+        const bool isLastLine = (lineEndIdx == static_cast<int>(displayText.length()));
+        bool isCursorLine = false;
+        if (!cursorDrawn && cursorPos >= lineStartIdx &&
+            (isLastLine ? cursorPos <= lineEndIdx : cursorPos < lineEndIdx)) {
+          std::string beforeCursor;
+          if (isPassword && !passwordVisible && cursorMode) {
+            beforeCursor = std::string(cursorPos - lineStartIdx, '*');
+          } else {
+            beforeCursor = displayText.substr(lineStartIdx, cursorPos - lineStartIdx);
+          }
+          int beforeWidth = renderer.getTextAdvanceX(UI_12_FONT_ID, beforeCursor.c_str(), EpdFontFamily::REGULAR);
+          int throughCursorWidth = beforeWidth;
+          int kernOffset = 0;
+          if (cursorCharBytes > 0) {
+            std::string beforeAndCursor = beforeCursor + displayCursorChar;
+            throughCursorWidth = renderer.getTextAdvanceX(UI_12_FONT_ID, beforeAndCursor.c_str(), EpdFontFamily::REGULAR);
+            int charAdvance = renderer.getTextAdvanceX(UI_12_FONT_ID, displayCursorChar, EpdFontFamily::REGULAR);
+            kernOffset = throughCursorWidth - beforeWidth - charAdvance;
+          }
+          if (isRtl) {
+            const int logicalWidth = cursorMode && cursorCharBytes > 0 ? throughCursorWidth : beforeWidth;
+            cursorPixelX = lineStartX + textWidth - logicalWidth;
+          } else {
+            cursorPixelX = lineStartX + beforeWidth + kernOffset;
+          }
+          cursorLineY = inputStartY + inputHeight;
+          cursorDrawn = true;
+          isCursorLine = true;
+        }
+
+        if (isCursorLine && cursorMode && isPassword && !passwordVisible && !togglePos) {
+          // Draw text in 3 parts to avoid block cursor overflowing onto next char.
+          // displayText uses '*' for all chars; actual char may be wider than '*'.
+          // Part 1: chars before cursor position
+          const std::string part1 = displayText.substr(lineStartIdx, cursorPos - lineStartIdx);
+          renderer.drawText(UI_12_FONT_ID, lineStartX, inputStartY + inputHeight, part1.c_str());
+          // Part 2: skip cursor slot (block + actual char drawn later)
+          // Part 3: chars after cursor position (skip char under cursor), starting at cursorPixelX + cursorCharWidth
+          const int afterStart = static_cast<int>(cursorPos + cursorCharBytes);
+          const int afterEnd = lineEndIdx;
+          if (afterStart < afterEnd) {
+            const std::string part3 = displayText.substr(afterStart, afterEnd - afterStart);
+            renderer.drawText(UI_12_FONT_ID, cursorPixelX + cursorCharWidth, inputStartY + inputHeight, part3.c_str());
+          }
+        } else {
+          renderer.drawText(UI_12_FONT_ID, lineStartX, inputStartY + inputHeight, lineText.c_str());
+        }
+        if (lineEndIdx == static_cast<int>(displayText.length())) {
+          break;
+        }
+
+        inputHeight += lineHeight;
+        lineStartIdx = lineEndIdx;
+      }
+    }
+
+    const int fieldWidth = (inputHeight > 0) ? maxLineWidth : textWidth;
+    const int lineMargin = effectiveMargin;
+    GUI.drawTextField(renderer, Rect{content.x, inputStartY, content.width, inputHeight}, fieldWidth, cursorMode,
+                      lineMargin, content.width - 2 * lineMargin);
+
+    if (cursorMode && !togglePos && cursorPos <= displayText.length()) {
+      static constexpr int blockPadding = 1;
+      renderer.fillRect(cursorPixelX - blockPadding, cursorLineY, cursorCharWidth + blockPadding * 2, lineHeight, true);
+      if (cursorCharBytes > 0) {
+        renderer.drawText(UI_12_FONT_ID, cursorPixelX, cursorLineY, cursorChar, false);
+      }
+    } else if (cursorPos <= displayText.length()) {
+      // A plain 2 design px bar, the height of the line.
+      renderer.fillRect(cursorPixelX, cursorLineY, designToLogical(renderer, 2), lineHeight, true);
+    }
+
+    if (isPassword) {
+      const char* toggleLabel = passwordVisible ? "[***]" : "[abc]";
+      const int toggleWidth = renderer.getTextWidth(UI_12_FONT_ID, toggleLabel);
+      const int toggleX = content.x + content.width - effectiveMargin - toggleWidth;
+      const int toggleY = inputStartY + inputHeight;
+      const bool toggleSelected = cursorMode && togglePos;
+
+      if (toggleSelected) {
+        renderer.fillRect(toggleX - 2, toggleY, toggleWidth + 5, lineHeight + 3, true);
+        renderer.drawText(UI_12_FONT_ID, toggleX, toggleY, toggleLabel, false);
+      } else {
+        renderer.drawText(UI_12_FONT_ID, toggleX, toggleY, toggleLabel, true);
+      }
+    }
+
+    if (hintVisible && cursorMode && !text.empty()) {
+      const int hintLh = renderer.getLineHeight(SMALL_FONT_ID);
+      const int underlineY = inputStartY + inputHeight + lineHeight + metrics.verticalSpacing;
+      const int hintY = underlineY + 4;
+      int hintLineY = hintY;
+      if (inputType == InputType::Password && togglePos) {
+        renderer.drawCenteredText(
+            SMALL_FONT_ID, hintLineY,
+            passwordVisible ? tr(STR_KB_HINT_TOGGLE_HIDE_PASSWORD) : tr(STR_KB_HINT_TOGGLE_SHOW_PASSWORD), true);
+        hintLineY += hintLh;
+        renderer.drawCenteredText(SMALL_FONT_ID, hintLineY, tr(STR_KB_HINT_RETURN_CURSOR), true);
+      } else {
+        renderer.drawCenteredText(SMALL_FONT_ID, hintLineY, tr(STR_KB_HINT_MOVE_CURSOR), true);
+        hintLineY += hintLh;
+        if (inputType == InputType::Password) {
+          const char* passTip = passwordVisible ? tr(STR_KB_HINT_HIDE_PASSWORD) : tr(STR_KB_HINT_SHOW_PASSWORD);
+          renderer.drawCenteredText(SMALL_FONT_ID, hintLineY, passTip, true);
+        }
       }
     }
   }
@@ -1158,7 +1380,7 @@ void KeyboardEntryActivity::render(RenderLock&&) {
   // Reserve cursor instructions even for an empty field; passwords need a second row.
   const int tipsTop = underlineBottom + (cursorMode ? (isPassword ? 2 : 1) * tipsLh : 0);
 
-  if (!accentOpen && kbRect.y - tipsTop >= tipsHeight) {
+  if (!GUI.hasKeyboard() && !accentOpen && kbRect.y - tipsTop >= tipsHeight) {
     int y = tipsTop + (kbRect.y - tipsTop - tipsHeight) / 2;
     drawTip(tr(STR_KB_TIPS), y);
     y += tipsLh;
@@ -1197,6 +1419,13 @@ void KeyboardEntryActivity::render(RenderLock&&) {
         drawTip(tr(STR_KB_HINT_CLEAR_TEXT), y);
       }
     }
+  }
+
+  // Figma: one hint in the band above the keys, where long-press letters have variants.
+  if (GUI.hasKeyboard() && usesKaftEnglish() && !symbols && !accentOpen && !cursorMode) {
+    const int band = designToLogical(renderer, KAFT_HINT_BAND);
+    GUI.drawKeyboardHint(renderer, Rect{content.x, kbRect.y - band, content.width, band},
+                         tr(STR_KB_HINT_SPECIAL_CHARS));
   }
 
   // The FreeInkUI keyboard draws the keys and registers their hit rects into

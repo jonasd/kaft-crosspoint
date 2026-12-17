@@ -55,6 +55,10 @@ const MaskArt* iconArt(const UIIcon icon) {
       return &icon_k_hotspot;
     case UIIcon::Usb:
       return &icon_k_usb;
+    case UIIcon::Globe:
+      return &icon_k_online;
+    case UIIcon::Cloud:
+      return &icon_k_cloud;
     case UIIcon::WifiSignal100:
       return &icon_k_wifiSignal100;
     case UIIcon::WifiSignal66:
@@ -64,6 +68,7 @@ const MaskArt* iconArt(const UIIcon icon) {
     case UIIcon::Lock:
       return &icon_k_lock;
     case UIIcon::Next:
+    case UIIcon::NextTertiary:
       return &icon_k_play;
     case UIIcon::Badge1:
       return &icon_k_badge1;
@@ -73,6 +78,12 @@ const MaskArt* iconArt(const UIIcon icon) {
       return &icon_k_badge3;
     case UIIcon::Badge4:
       return &icon_k_badge4;
+    case UIIcon::Bookmark:
+      return &icon_k_bookmarks;
+    case UIIcon::ClippingRow:
+      return &icon_k_clippings;
+    case UIIcon::Device:
+      return &icon_k_device;
     case UIIcon::KaftMark:
       return &icon_k_logo;
     case UIIcon::BookInSeries:
@@ -122,6 +133,10 @@ bool ownColors(const UIIcon icon) {
 
 void drawRowIcon(const GfxRenderer& r, const UIIcon icon, const MaskArt& art, const int x, const int y,
                  const int size, const bool highlighted) {
+  if (icon == UIIcon::NextTertiary) {
+    drawMaskIcon(r, art.dark, KAFT_ICON_SRC, KAFT_ICON_SRC, true, x, y, size, size, true, KaftShade::TERTIARY);
+    return;
+  }
   if (!ownColors(icon) && art.ink) {
     drawMaskIcon(r, art.ink, KAFT_ICON_SRC, KAFT_ICON_SRC, true, x, y, size, size, true,
                  highlighted ? HIGHLIGHT_ICON_LEVEL : ICON_LEVEL);
@@ -291,14 +306,45 @@ int KaftTheme::rowListHeight(const GfxRenderer& r, const ListRowSpec& spec, cons
   return heading + (cover ? body : std::max(D(r, DESC_MIN_ROW), body)) + D(r, 1) - noDivider;
 }
 
-int KaftTheme::rowListRevealWidth(const GfxRenderer& r) const { return D(r, ROW); }
-
 // As readingShelfThumbHeight: JPEG and PNG thumbs cover a box 0.6 x this
 // height wide, so 5/3 of the box width makes them at least the box's size.
 int KaftTheme::listCoverThumbHeight(const GfxRenderer& r) const { return (D(r, COVER_W) * 5 + 2) / 3; }
 
-void KaftTheme::drawRowListRow(const GfxRenderer& r, const Rect& full, const ListRowSpec& spec, const bool highlight,
-                               const int revealWidth) const {
+// Sync "Progress found" (Figma 484:30359): a block of an icon, a bold title, up to three description
+// lines, then a 274 px secondary button under the text, closed by a divider. Returns the block's height;
+// `button` is its tap rect.
+int kaftSyncBlock(const GfxRenderer& r, const Rect& area, const UIIcon icon, const char* title,
+                  const char* const* lines, const int lineCount, const char* buttonLabel, const bool focused,
+                  Rect& button) {
+  const int pad = D(r, PAD);
+  const int textX = area.x + textInset(r, true);
+  const int lineH = r.getLineHeight(FONT);
+  if (const MaskArt* art = iconArt(icon)) drawRowIcon(r, icon, *art, area.x + pad, area.y + pad, D(r, ICON), false);
+  drawFit(r, textX, area.y + pad + (D(r, TITLE_BOX) - lineH) / 2, title, area.x + area.width - pad - textX, BOLD);
+  int y = area.y + pad + D(r, TITLE_BOX);
+  for (int i = 0; i < lineCount; ++i) {
+    drawFit(r, textX, y + (D(r, DESC_LINE) - lineH) / 2, lines[i], area.x + area.width - pad - textX,
+            EpdFontFamily::REGULAR);
+    y += D(r, DESC_LINE);
+  }
+  y += pad;
+  button = Rect(textX, y, area.x + area.width - pad - textX, D(r, 40));
+  kaftPlate(r, button, D(r, 8), true, true, false);
+  const std::string text = r.truncatedText(UI_SMALL_FONT_ID, buttonLabel, button.width - 2 * D(r, 8), BOLD);
+  r.drawText(UI_SMALL_FONT_ID, button.x + (button.width - r.getTextWidth(UI_SMALL_FONT_ID, text.c_str(), BOLD)) / 2,
+             button.y + (button.height - r.getLineHeight(UI_SMALL_FONT_ID)) / 2, text.c_str(), true, BOLD);
+  if (focused) {
+    const int ring = D(r, 3);
+    r.drawRoundedRect(button.x - ring, button.y - ring, button.width + 2 * ring, button.height + 2 * ring, 2,
+                      D(r, 8) + ring, true);
+  }
+  y += button.height + pad;
+  kaftGrayFill(r, area.x, y, area.width, D(r, 1), DIVIDER_LEVEL);
+  return y + D(r, 1) - area.y;
+}
+
+void KaftTheme::drawRowListRow(const GfxRenderer& r, const Rect& full, const ListRowSpec& spec,
+                               const bool highlight) const {
   const int pad = D(r, PAD);
   const int divider = D(r, 1);
   const int lineH = r.getLineHeight(FONT);
@@ -319,7 +365,7 @@ void KaftTheme::drawRowListRow(const GfxRenderer& r, const Rect& full, const Lis
   }
   const int body = row.height - (spec.divider ? divider : 0);
 
-  if (highlight) kaftPlate(r, Rect(row.x, row.y, row.width - revealWidth, body), 0, false, false, false);
+  if (highlight) kaftPlate(r, Rect(row.x, row.y, row.width, body), 0, false, false, false);
 
   // Book cover, centred in the row; it takes the icon's place.
   const bool cover = spec.cover != ListRowSpec::Cover::None;
@@ -336,11 +382,11 @@ void KaftTheme::drawRowListRow(const GfxRenderer& r, const Rect& full, const Lis
   }
 
   const int textX = row.x + textInset(r, art != nullptr, cover);
-  int textRight = row.x + row.width - revealWidth - pad;
+  int textRight = row.x + row.width - pad;
   if (spec.toggle) {
     // Centred on the title line: the whole row, or the first line of a row with a description.
-    const Rect line = twoLine ? Rect(row.x, row.y + pad, row.width - revealWidth, D(r, TITLE_BOX))
-                              : Rect(row.x, row.y, row.width - revealWidth, body);
+    const Rect line =
+        twoLine ? Rect(row.x, row.y + pad, row.width, D(r, TITLE_BOX)) : Rect(row.x, row.y, row.width, body);
     kaftReaderToggle(r, kaftReaderToggleRect(r, line), spec.toggleOn);
     textRight -= toggleColumn(r, true);
   }
@@ -389,14 +435,6 @@ void KaftTheme::drawRowListRow(const GfxRenderer& r, const Rect& full, const Lis
 #endif
   }
 
-  if (revealWidth > 0) {
-    const Rect cell(row.x + row.width - revealWidth, row.y, revealWidth, body);
-    kaftPlate(r, cell, 0, false, false, false);
-    const int size = D(r, ICON);
-    drawMaskArt(r, icon_k_trash, KAFT_ICON_SRC, cell.x + (cell.width - size) / 2, cell.y + (cell.height - size) / 2,
-                size);
-  }
-
   if (spec.divider) kaftGrayFill(r, row.x, row.y + body, row.width, divider, DIVIDER_LEVEL);
 }
 
@@ -406,6 +444,12 @@ void KaftTheme::drawWideButton(const GfxRenderer& r, const Rect& rect, const cha
   const int w = r.getTextWidth(UI_SMALL_FONT_ID, label, BOLD);
   const int h = r.getLineHeight(UI_SMALL_FONT_ID);
   r.drawText(UI_SMALL_FONT_ID, rect.x + (rect.width - w) / 2, rect.y + (rect.height - h) / 2, label, !pressed, BOLD);
+}
+
+// Figma message screen button (e.g. "Retry"): fill/strong plate (black), 8 px corners, label/status
+// (14 px Medium) in the inverted text colour.
+void KaftTheme::drawStrongButton(const GfxRenderer& r, const Rect& rect, const char* label) const {
+  drawWideButton(r, rect, label, true);
 }
 
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_X4PRO

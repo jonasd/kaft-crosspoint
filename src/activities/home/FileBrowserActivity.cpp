@@ -9,18 +9,22 @@
 
 #include <algorithm>
 #include <functional>
+#include <iterator>
+#include <utility>
 
 #include "ClippingStore.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "HapticFeedback.h"
 #include "MappedInputManager.h"
+#include "ReadStateStore.h"
 #include "RecentBooksStore.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
 #include "fontIds.h"
+#include "sync/SyncEngine.h"
 #include "util/BookCacheUtils.h"
 #include "util/BookmarkUtil.h"
 
@@ -416,7 +420,7 @@ void FileBrowserActivity::showEntryActions() {
 
   const char* fileActionOptions[] = {tr(STR_OPEN), tr(STR_DELETE), tr(STR_RENAME)};
   RenderLock lock(*this);
-  optionPopup.show("", fileNameBuffer.get(), fileActionOptions, isDirectory ? 2 : 3, /*currentIndex=*/0,
+  optionPopup.show("", fileNameBuffer.get(), fileActionOptions, 3, /*currentIndex=*/0,
                    [this](const int index) {
                      if (index == 0) {
                        activateSelected();
@@ -464,6 +468,26 @@ void FileBrowserActivity::deleteSelected() {
     requestUpdate(true);
   };
 
+  // Kaft deletes a file at once. A folder asks in a second sheet, because
+  // everything inside goes with it.
+  if (UITheme::getInstance().isKaft()) {
+    if (entry.back() != '/') {
+      handler(ActivityResult{});
+      return;
+    }
+    const std::string name = utf8ComposeNfc(entry.substr(0, entry.size() - 1));
+    const char* const options[] = {tr(STR_DELETE)};
+    {
+      RenderLock lock(*this);
+      optionPopup.showMessage(tr(STR_DELETE_FOLDER), name.c_str(), tr(STR_DELETE_FOLDER_WARNING), options, 1,
+                              /*currentIndex=*/-1,
+                              [handler = std::move(handler)](int) { handler(ActivityResult{}); });
+      redrawSheetBackground = true;
+    }
+    requestUpdate();
+    return;
+  }
+
   auto confirmation = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, tr(STR_DELETE_ITEM_CONFIRM),
                                                               utf8ComposeNfc(entry));
   if (!confirmation) {
@@ -477,13 +501,15 @@ void FileBrowserActivity::startRename() {
   if (files.empty() || nav.selected < 0 || nav.selected >= listCount()) return;
 
   const std::string oldEntry = files[nav.selected];
-  if (oldEntry.back() == '/') return;
+  const bool isDirectory = oldEntry.back() == '/';
 
   std::string cleanBasePath = basepath;
   if (cleanBasePath.back() != '/') cleanBasePath += "/";
-  const std::string oldPath = cleanBasePath + oldEntry;
-  const std::string extension = getFileExtension(oldEntry);
-  const std::string initialStem = utf8ComposeNfc(oldEntry.substr(0, oldEntry.size() - extension.size()));
+  const std::string oldPath = cleanBasePath + (isDirectory ? oldEntry.substr(0, oldEntry.size() - 1) : oldEntry);
+  // A folder has no extension; its whole name is the field's text.
+  const std::string extension = isDirectory ? std::string() : getFileExtension(oldEntry);
+  const std::string nameOnly = isDirectory ? oldEntry.substr(0, oldEntry.size() - 1) : oldEntry;
+  const std::string initialStem = utf8ComposeNfc(nameOnly.substr(0, nameOnly.size() - extension.size()));
   const size_t maxStemLength = NAME_BUFFER_SIZE - extension.size() - 1;
   auto keyboard = makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_RENAME), initialStem,
                                                            maxStemLength, InputType::Text);
@@ -491,10 +517,18 @@ void FileBrowserActivity::startRename() {
     LOG_ERR("FileBrowser", "OOM: rename keyboard");
     return;
   }
-  startActivityForResult(std::move(keyboard), [this, oldPath, oldEntry, extension](const ActivityResult& result) {
-    if (result.isCancelled) return;
-    renameSelectedFile(oldPath, oldEntry, std::get<KeyboardResult>(result.data).text, extension);
-  });
+  // Figma "Rename": the current name, quoted, at the right of the header.
+  keyboard->setHeaderValue("\xe2\x80\x9c" + initialStem + "\xe2\x80\x9d");
+  startActivityForResult(std::move(keyboard),
+                         [this, oldPath, oldEntry, extension, isDirectory](const ActivityResult& result) {
+                           if (result.isCancelled) return;
+                           const std::string& text = std::get<KeyboardResult>(result.data).text;
+                           if (isDirectory) {
+                             renameSelectedFolder(oldPath, oldEntry, text);
+                           } else {
+                             renameSelectedFile(oldPath, oldEntry, text, extension);
+                           }
+                         });
 }
 
 void FileBrowserActivity::renameSelectedFile(const std::string& oldPath, const std::string& oldEntry,
@@ -525,8 +559,19 @@ void FileBrowserActivity::renameSelectedFile(const std::string& oldPath, const s
     rollBackStatePath(oldCachePath, newCachePath, cacheMoved);
     return;
   }
-  if (!ClippingStore::moveBook(oldPath, newPath)) {
+  // Sidecars travel with the book: a protected book separated from its key no
+  // longer opens, and sync reads the plugin metadata next to the book.
+  static constexpr const char* SIDECARS[] = {".key", ".rights", ".meta.json"};
+  bool sidecarMoved[std::size(SIDECARS)] = {};
+  bool sidecarsOk = true;
+  for (size_t i = 0; sidecarsOk && i < std::size(SIDECARS); i++) {
+    sidecarsOk = moveStatePath(oldPath + SIDECARS[i], newPath + SIDECARS[i], sidecarMoved[i]);
+  }
+  if (!sidecarsOk || !ClippingStore::moveBook(oldPath, newPath)) {
     LOG_ERR("FileBrowser", "Failed to rename file: %s -> %s", oldPath.c_str(), newPath.c_str());
+    for (size_t i = 0; i < std::size(SIDECARS); i++) {
+      rollBackStatePath(oldPath + SIDECARS[i], newPath + SIDECARS[i], sidecarMoved[i]);
+    }
     rollBackStatePath(oldBookmarkPath, newBookmarkPath, bookmarksMoved);
     rollBackStatePath(oldCachePath, newCachePath, cacheMoved);
     return;
@@ -534,6 +579,8 @@ void FileBrowserActivity::renameSelectedFile(const std::string& oldPath, const s
 
   sleepImageChanged(newPath.c_str());
   RECENT_BOOKS.updatePath(oldPath, newPath, oldCachePath, newCachePath);
+  READ_STATE.updatePath(oldPath, newPath);
+  syncEngine::sleepBookMoved(oldPath, newPath);
   if (APP_STATE.openEpubPath == oldPath) {
     APP_STATE.openEpubPath = newPath;
     if (!APP_STATE.saveToFile()) LOG_ERR("FileBrowser", "Failed to save renamed open-book path");
@@ -543,6 +590,90 @@ void FileBrowserActivity::renameSelectedFile(const std::string& oldPath, const s
     RenderLock lock(*this);
     loadFiles();
     nav.selected = static_cast<int>(findEntry(newEntry));
+    nav.follow(listCount());
+  }
+  requestUpdate(true);
+}
+
+namespace {
+// Files below `dir` whose state lives outside the folder (books, images), as paths relative to `dir`.
+// Depth is capped like ClippingStore's folder move. `name` is a scratch buffer of `nameSize` bytes.
+void collectStatefulFiles(const std::string& dir, const std::string& rel, std::vector<std::string>& out, char* name,
+                          const size_t nameSize, const size_t depth) {
+  if (depth > 32) return;
+  HalFile root = Storage.open(dir.c_str());
+  if (!root || !root.isDirectory()) return;
+  for (HalFile entry = root.openNextFile(); entry; entry = root.openNextFile()) {
+    if (entry.getName(name, nameSize) == 0) continue;
+    const std::string entryName = name;
+    if (entryName == "." || entryName == "..") continue;
+    const std::string entryRel = rel.empty() ? entryName : rel + "/" + entryName;
+    if (entry.isDirectory()) {
+      entry.close();
+      collectStatefulFiles(dir + "/" + entryName, entryRel, out, name, nameSize, depth + 1);
+    } else if (!getBookCachePath(entryName).empty() || FsHelpers::hasImageExtension(entryName)) {
+      out.push_back(entryRel);
+    }
+  }
+}
+
+// A book moved with its folder: its cache, bookmarks, recents entry, finished mark and the book the
+// device would sync at sleep follow the new path. Not fatal when one fails: the book is already in
+// place, and a cache that stays behind is rebuilt on the next open.
+void moveBookState(const std::string& oldPath, const std::string& newPath) {
+  if (FsHelpers::hasImageExtension(oldPath)) {
+    sleepImageChanged(oldPath.c_str());
+    sleepImageChanged(newPath.c_str());
+    return;
+  }
+  const std::string oldCachePath = getBookCachePath(oldPath);
+  const std::string newCachePath = getBookCachePath(newPath);
+  bool cacheMoved = false;
+  if (!moveStatePath(oldCachePath, newCachePath, cacheMoved)) LOG_ERR("FileBrowser", "Cache stays at old path");
+  if (FsHelpers::hasReflowableBookExtension(oldPath)) {
+    bool bookmarksMoved = false;
+    moveStatePath(BookmarkUtil::getBookmarkPath(oldPath), BookmarkUtil::getBookmarkPath(newPath), bookmarksMoved);
+  }
+  RECENT_BOOKS.updatePath(oldPath, newPath, oldCachePath, cacheMoved ? newCachePath : oldCachePath);
+  READ_STATE.updatePath(oldPath, newPath);
+  syncEngine::sleepBookMoved(oldPath, newPath);
+  if (APP_STATE.openEpubPath == oldPath) {
+    APP_STATE.openEpubPath = newPath;
+    if (!APP_STATE.saveToFile()) LOG_ERR("FileBrowser", "Failed to save renamed open-book path");
+  }
+}
+}  // namespace
+
+void FileBrowserActivity::renameSelectedFolder(const std::string& oldPath, const std::string& oldEntry,
+                                               const std::string& newName) {
+  if (newName.empty() || newName.size() >= NAME_BUFFER_SIZE || !FsHelpers::isSafePathComponent(newName)) {
+    LOG_ERR("FileBrowser", "Invalid folder rename target: %s", newName.c_str());
+    return;
+  }
+  if (newName == utf8ComposeNfc(oldEntry.substr(0, oldEntry.size() - 1))) return;
+
+  const std::string parentPath = FsHelpers::extractFolderPath(oldPath);
+  const std::string newPath = (parentPath == "/" ? parentPath : parentPath + "/") + newName;
+  if (Storage.exists(newPath.c_str())) {
+    LOG_ERR("FileBrowser", "Rename target already exists: %s", newPath.c_str());
+    return;
+  }
+
+  // One list of relative paths, built once for this rename and freed on return.
+  std::vector<std::string> inside;
+  if (fileNameBuffer) collectStatefulFiles(oldPath, "", inside, fileNameBuffer.get(), NAME_BUFFER_SIZE, 0);
+
+  // Renames the folder and moves the clippings of every book inside (rolled back together on failure).
+  if (!ClippingStore::moveBook(oldPath, newPath)) {
+    LOG_ERR("FileBrowser", "Failed to rename folder: %s -> %s", oldPath.c_str(), newPath.c_str());
+    return;
+  }
+  for (const std::string& rel : inside) moveBookState(oldPath + "/" + rel, newPath + "/" + rel);
+
+  {
+    RenderLock lock(*this);
+    loadFiles();
+    nav.selected = static_cast<int>(findEntry(newName + "/"));
     nav.follow(listCount());
   }
   requestUpdate(true);
@@ -590,7 +721,13 @@ UIIcon FileBrowserActivity::rowIcon(const int index) const {
   return UIIcon::FileOther;
 }
 
-bool FileBrowserActivity::pathInBar() const { return mode == Mode::Books && GUI.hasBreadcrumbBar(); }
+// Kaft: folder rows end in a right-pointing triangle in icon/tertiary.
+UIIcon FileBrowserActivity::rowTrailingIcon(const int index) const {
+  const std::string& name = files[index];
+  return GUI.hasRowList() && !name.empty() && name.back() == '/' ? UIIcon::NextTertiary : UIIcon::None;
+}
+
+bool FileBrowserActivity::pathInBar() const { return GUI.hasBreadcrumbBar(); }
 
 bool FileBrowserActivity::handleBreadcrumbTap() {
   int x = 0;
@@ -674,6 +811,13 @@ bool FileBrowserActivity::handleButtons() {
 }
 
 void FileBrowserActivity::render(RenderLock&& lock) {
+  // A sheet opened from a sheet: redraw the list, or the first one shows behind it.
+  if (std::exchange(redrawSheetBackground, false) && optionPopup.isActive()) {
+    renderer.clearScreen();
+    drawChrome();
+    renderUi();
+    NavTabBar::draw(renderer, navTab());
+  }
   if (optionPopup.processRender(renderer, mappedInput)) return;
   UiListActivity::render(std::move(lock));
 }
@@ -766,8 +910,10 @@ void FileBrowserActivity::drawChrome() {
   const auto pageWidth = renderer.getScreenWidth();
   const auto& metrics = UITheme::getInstance().getMetrics();
   const Rect band{0, metrics.topPadding, pageWidth, metrics.headerHeight};
+  // The firmware picker looks like the file browser on themes with a breadcrumb bar (folder name in the
+  // header, path in the bar); other themes keep the picker's own title.
   std::string folderName =
-      (mode == Mode::PickFirmware)
+      (mode == Mode::PickFirmware && !pathInBar())
           ? std::string(tr(STR_SELECT_FIRMWARE_FILE))
           : ((basepath == "/") ? std::string(tr(STR_SD_CARD)) : basepath.substr(basepath.rfind('/') + 1));
   // Header via GUI.drawHeader (already FreeInkUI-themed) for the battery
@@ -785,7 +931,7 @@ void FileBrowserActivity::drawChrome() {
     if (files.empty()) {
       const int top = metrics.topPadding + metrics.headerHeight;
       GUI.drawEmptyState(renderer, Rect{content.x, top, content.width, barY - top}, BaseTheme::EmptyIcon::File,
-                         tr(STR_NO_FILES_FOUND), nullptr);
+                         mode == Mode::PickFirmware ? tr(STR_NO_BIN_FILES) : tr(STR_NO_FILES_FOUND), nullptr);
     }
   }
 }

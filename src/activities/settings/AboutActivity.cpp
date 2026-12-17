@@ -22,7 +22,8 @@ namespace fui = freeink::ui;
 
 namespace {
 enum MenuItem {
-  ITEM_DEVICE = 0,
+  ITEM_KAFT = 0,
+  ITEM_DEVICE,
   ITEM_FIRMWARE,
   ITEM_CHIP,
   ITEM_FLASH,
@@ -50,6 +51,7 @@ static_assert(ITEM_ENUM_COUNT == AboutActivity::ITEM_COUNT, "About rows and ITEM
 // these screenshots across every device language, so the labels must be
 // identical on every unit.
 const char* const menuNames[AboutActivity::ITEM_COUNT] = {
+    "Kaft",
     "Device",
     "Firmware",
     "Chip",
@@ -146,6 +148,10 @@ void AboutActivity::onEnter() {
     rowItems_[i].actionValue = static_cast<int16_t>(i);
   }
 
+  // First row (Figma "About, page 1"): the Kaft mark, name, site and one line about the project.
+  rowValues_[ITEM_KAFT] = "maxvoltar.com/kaft";
+  rowItems_[ITEM_KAFT].subtitle = tr(STR_ABOUT_KAFT_DESC);
+
   char buf[32];
   // Hardware and firmware information is fixed after boot; fill it once here.
   // BoardConfig::ACTIVE reflects RUNTIME detection: selectDevice() picked the
@@ -206,6 +212,8 @@ void AboutActivity::onEnter() {
   }
   statusline::clear();  // the first render brings the clock back
 }
+
+UIIcon AboutActivity::rowIcon(const int index) const { return index == ITEM_KAFT ? UIIcon::KaftMark : UIIcon::None; }
 
 void AboutActivity::buildScreen(UiScreen& screen) {
   const auto& metrics = UITheme::getInstance().getMetrics();
