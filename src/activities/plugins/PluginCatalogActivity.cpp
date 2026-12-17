@@ -787,6 +787,8 @@ void PluginCatalogActivity::startBrowse() {
     }
   }
   if (needsListIndex) {
+    // This fetch blocks: show the loading screen instead of the last Wi-Fi or error screen.
+    beginLoading();
     int status = 0;
     if (!loadBrowseListIndex(status)) {
       if (status == 401 || status == 403) {

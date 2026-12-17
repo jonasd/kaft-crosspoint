@@ -495,6 +495,8 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   internal RAM, Wi-Fi had too little left to send, and the Plugin Hub failed
   with a fetch error on a working connection.
   It covers everything that uses wolfSSL, protected books included.
+- The Plugin Hub shows the loading screen while it fetches the list index, also
+  after Retry (`PluginCatalogActivity::startBrowse`).
 
 ### Button mapping (Settings > Controls)
 
