@@ -89,9 +89,14 @@ below).
 - **Light icons keep their shape.** A light gray icon's soft edge would round
   to paper, so on this panel its edge pixels take the full light tone
   (`plotCoverage`); light icons keep their stroke width.
-- **Wi-Fi off, Wi-Fi not connected and Bluetooth off are dark gray** in the
-  status bar: the light tone is too faint at that size. Bluetooth off then
-  matches Bluetooth waiting for a remote until it gets its own off shape.
+- **Wi-Fi off, Wi-Fi not connected and Bluetooth off are light gray** in the
+  status bar, as on the Plus. Dark gray is easier to see, but one-pass frames
+  show it as black, the same as Bluetooth connected or full Wi-Fi signal.
+  Bluetooth waiting for a remote is dark gray, so it still shows as black.
+- **The veil behind a sheet** is 20%, not the design's 30%
+  (`KaftShade::SHEET_VEIL`): 30% turns light gray plates dark, so black.
+- **The locked warmth slider** (auto warmth on) has paper text over its filled
+  part, which one-pass frames show as black.
 - **UI is never dithered.** Book covers are the exception: on a four-tone panel
   they are dithered between the four tones (`recordBitmapGray`, and
   `drawGrayImage` for the Reading tab's kept covers), so they keep their

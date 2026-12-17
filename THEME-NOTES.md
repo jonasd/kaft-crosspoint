@@ -407,7 +407,7 @@ capabilities. The Metalio has 16 gray levels; the X4 Pro has four tones. Only
   design px tall (310x40, label centred). There is no Cancel row: tap outside
   the sheet, press Back, or swipe down to dismiss. A swipe down scrolls back
   a page when the list is scrolled down, and closes the sheet when it is at
-  the top (`OptionPopup::handleInput`). The 30% veil above the
+  the top (`OptionPopup::handleInput`). The 30% veil (20% on the X4 Pro) above the
   sheet is applied once per show and again only when the host cleared the page
   (`GfxRenderer::clearCount`). Fonts: Allo 18 bold title, 12 gray subtitle, 15
   body, 15 bold pills (Medium is drawn Bold). Delete and Forget options get a
