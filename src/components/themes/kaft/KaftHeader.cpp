@@ -288,9 +288,14 @@ void KaftTheme::drawLibraryHeader(const GfxRenderer& r, Rect rect, const char* t
     hit = Rect(x, band.top, box, band.height);
     drawMaskArt(r, art, KAFT_ICON_SRC, x + (box - icon) / 2, band.top + (band.height - icon) / 2, icon, true);
   };
-  action(icon_k_settings, layout.settings);
-  action(icon_k_add, layout.add);
+  // Control panel on the far right, where the reader's header has it; then settings, a
+  // divider (1 x 24 px with 8 px either side, Figma "Header" actions) and add books.
   action(icon_k_frontlight, layout.frontlight);
+  action(icon_k_settings, layout.settings);
+  x -= D(r, 8) + D(r, 1);
+  kaftGrayFill(r, x, band.top + (band.height - icon) / 2, D(r, 1), icon, DIVIDER_LEVEL);
+  x -= D(r, 8);
+  action(icon_k_add, layout.add);
   // Title 4 px after the logo box (x=52), like the back-button title row.
   const int titleX = logoX + box + D(r, 4);
   drawFit(r, titleX, band.textTop(r, TITLE_FONT), title, x - D(r, 8) - titleX);

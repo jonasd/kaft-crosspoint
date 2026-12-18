@@ -132,8 +132,8 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   96 px file icon and "No files found" (`EmptyIcon::File`).
 - Library home (Figma "Library — reading now"): on Kaft the Library is the
   home screen (`ActivityManager::goHome`; `HomeActivity` is removed). `BaseTheme`
-  hooks `hasLibraryHeader` / `drawLibraryHeader` (logo, "Kaft", frontlight,
-  add books, settings), `drawSegmentedFooter` (Reading / Unread / Finished,
+  hooks `hasLibraryHeader` / `drawLibraryHeader` (logo, "Kaft"; on the right add books,
+  a 1 px divider, settings and the control panel last, where the reader has it), `drawSegmentedFooter` (Reading / Unread / Finished,
   40 px, in a 72 px band where the tab bar was) and `drawReadingShelf`
   (`kaft/KaftLibrary.cpp`: a carousel of the Reading books, most recent
   first and in front, no wrap; up to two neighbours peek out on each side,
