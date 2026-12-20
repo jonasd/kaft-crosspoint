@@ -2,7 +2,8 @@
 
 Kaft is a fork of CrossPoint Reader with a user interface designed from
 scratch. CrossPoint reads books and drives the hardware; Kaft replaces what
-people see and touch. It runs on one device, the Metalio E-Ink 4 Plus.
+people see and touch. It is made for the Metalio E-Ink 4 Plus; the Xteink X4
+Pro is an experimental second device (see `X4PRO-NOTES.md`).
 
 This file is for any agent working on Kaft or on a fork of it. Where it
 conflicts with the CrossPoint guidance in the root `AGENTS.md`, this file wins.
@@ -99,8 +100,10 @@ reason next to the code or in `THEME-NOTES.md`.
   and costs battery. Draw each change once; do not clear and redraw, and do
   not refresh for state the reader cannot see.
 - Kaft targets the Metalio E-Ink 4 Plus (ESP32-S31, touch, 16 grays,
-  PSRAM). Features may assume these. Kaft does not support CrossPoint's other
-  devices, but other board builds must still compile: `UITheme` falls back to
+  PSRAM). Features may assume these. The X4 Pro (experimental) has 4 grays and
+  a smaller screen; it gets fixes when they are cheap but does not block a
+  release. Kaft does not support CrossPoint's other devices, but other board
+  builds must still compile: `UITheme` falls back to
   the plain `BaseTheme` without PSRAM.
 - Internal RAM is still small even with PSRAM. Put large buffers (fonts,
   covers, caches) in PSRAM and budget internal heap separately; see

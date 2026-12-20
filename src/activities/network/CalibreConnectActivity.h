@@ -30,6 +30,7 @@ class CalibreConnectActivity final : public Activity {
   bool repaintPending = false;
   uint32_t serverScreenVisit = 0;
   bool exitRequested = false;
+  bool ownsStatusLine = false;  // render() set the Kaft status line ("Connecting to Calibre")
 
   void renderServerRunning() const;
   void renderRunningKaft() const;

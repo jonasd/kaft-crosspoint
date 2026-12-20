@@ -430,6 +430,21 @@ int CrossPointSettings::getRefreshFrequency() const {
   }
 }
 
+void CrossPointSettings::useKaftSleepScreens() {
+  switch (sleepScreen) {
+    case CUSTOM:
+    case QUICK_RESUME:
+      break;
+    case TRANSPARENT_CUSTOM:
+      sleepScreen = CUSTOM;
+      break;
+    default:  // the dark, light and blank screens: Book cover shows the dark one when no book is open
+      sleepScreen = COVER;
+      break;
+  }
+  sleepScreenCoverFilter = NO_FILTER;
+}
+
 void CrossPointSettings::clearSdFontFamily() {
   sdFontFamilyName[0] = '\0';
   fontPointSize =

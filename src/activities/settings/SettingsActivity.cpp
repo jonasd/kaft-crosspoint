@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 
 #include "AboutActivity.h"
 #include "BleSettingsActivity.h"
@@ -115,6 +116,19 @@ bool isAutoWarmthHour(const SettingInfo& s) {
 bool isAutoWarmthLevel(const SettingInfo& s) {
   return s.valuePtr == &CrossPointSettings::autoWarmthDayLevel || s.valuePtr == &CrossPointSettings::autoWarmthPeakLevel;
 }
+
+// Kaft's sleep screen labels, indexed by SLEEP_SCREEN_MODE. Only Book cover, Your own picture
+// and Leave the page are offered (kaftSleepScreenChoices); the others never stay saved on Kaft.
+std::vector<StrId> kaftSleepScreenLabels() {
+  std::vector<StrId> labels(CrossPointSettings::SLEEP_SCREEN_MODE_COUNT, StrId::STR_SLEEP_BOOK_COVER);
+  labels[CrossPointSettings::CUSTOM] = StrId::STR_SLEEP_OWN_PICTURE;
+  labels[CrossPointSettings::TRANSPARENT_CUSTOM] = StrId::STR_SLEEP_OWN_PICTURE;
+  labels[CrossPointSettings::QUICK_RESUME] = StrId::STR_SLEEP_LEAVE_PAGE;
+  return labels;
+}
+
+constexpr uint8_t kaftSleepScreenChoices[] = {CrossPointSettings::COVER, CrossPointSettings::CUSTOM,
+                                              CrossPointSettings::QUICK_RESUME};
 
 bool isCoverSleepScreen() {
   return SETTINGS.sleepScreen == CrossPointSettings::COVER || SETTINGS.sleepScreen == CrossPointSettings::COVER_CUSTOM ||
@@ -282,6 +296,21 @@ void SettingsActivity::rebuildSettings() {
           break;
         case SettingsGroup::SleepScreen:
           take(&CrossPointSettings::sleepScreen, StrId::STR_SHOW);
+          if (UITheme::getInstance().isKaft()) {
+            // Three plain choices (useKaftSleepScreens), and the picture's size for the two with a picture.
+            if (!settings.empty() && settings.back().valuePtr == &CrossPointSettings::sleepScreen) {
+              settings.back().staticEnumValues = {};
+              settings.back().enumValues = kaftSleepScreenLabels();
+            }
+            if (SETTINGS.sleepScreen != CrossPointSettings::QUICK_RESUME) {
+              take(&CrossPointSettings::sleepScreenCoverMode, StrId::STR_PICTURE_SIZE);
+              if (!settings.empty() && settings.back().valuePtr == &CrossPointSettings::sleepScreenCoverMode) {
+                settings.back().enumValues = {StrId::STR_PICTURE_SHOW_ALL, StrId::STR_PICTURE_FILL};
+              }
+            }
+            skip([](const SettingInfo& s) { return s.valuePtr == &CrossPointSettings::sleepScreenCoverFilter; });
+            break;
+          }
           // Fit and filter only change a cover sleep screen.
           if (isCoverSleepScreen()) {
             take(&CrossPointSettings::sleepScreenCoverMode, StrId::STR_SLEEP_COVER_FIT);
@@ -509,6 +538,20 @@ void SettingsActivity::activateSetting(const int selectedSetting) {
 
   if (isAutoWarmthHour(setting) || isAutoWarmthLevel(setting)) {
     openValueChoice(setting);
+    return;
+  }
+
+  if (sleepScreenChanged && UITheme::getInstance().isKaft()) {
+    std::vector<StrId> labels;
+    int current = 0;
+    for (size_t i = 0; i < std::size(kaftSleepScreenChoices); ++i) {
+      labels.push_back(kaftSleepScreenLabels()[kaftSleepScreenChoices[i]]);
+      if (SETTINGS.sleepScreen == kaftSleepScreenChoices[i]) current = static_cast<int>(i);
+    }
+    openChoice(setting.nameId, std::move(labels), current, [this](const int idx) {
+      SETTINGS.sleepScreen = kaftSleepScreenChoices[idx];
+      syncQuickResumeTimeoutForSleepScreen(/*sleepScreenChanged=*/true, /*quickResumeTimeoutChanged=*/false);
+    });
     return;
   }
 
@@ -1024,6 +1067,9 @@ std::string SettingsActivity::settingValueText(const SettingInfo& setting) const
       return text;
     }
     case SettingAction::OpenSleepScreen: {
+      if (UITheme::getInstance().isKaft() && SETTINGS.sleepScreen < CrossPointSettings::SLEEP_SCREEN_MODE_COUNT) {
+        return I18N.get(kaftSleepScreenLabels()[SETTINGS.sleepScreen]);
+      }
       const auto labels = sleepScreenLabels_;
       std::string text = SETTINGS.sleepScreen < labels.size() ? I18N.get(labels[SETTINGS.sleepScreen]) : "";
       if (isCoverSleepScreen()) {

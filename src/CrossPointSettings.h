@@ -521,6 +521,10 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // offering a size nothing renders at. Both fields are persisted in one write.
   void clearSdFontFamily();
 
+  // Kaft offers three sleep screens: book cover, your own picture, or the page as it is. Other
+  // saved choices move to the nearest of these, and the cover filter is off.
+  void useKaftSleepScreens();
+
   // Resolved status-bar composition. Consumers read the spec; only settings
   // editors read the raw fields.
   //

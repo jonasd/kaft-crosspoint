@@ -707,6 +707,8 @@ void releaseSdFontCachesForDecode(const GfxRenderer& renderer) {
 
 void SleepActivity::onEnter() {
   Activity::onEnter();
+  // A choice Kaft doesn't offer can still arrive from the web settings page.
+  if (UITheme::getInstance().isKaft()) SETTINGS.useKaftSleepScreens();
 
   const bool renderQuickResume =
       SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::QUICK_RESUME ||

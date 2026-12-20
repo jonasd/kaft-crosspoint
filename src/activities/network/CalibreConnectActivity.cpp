@@ -10,6 +10,8 @@
 #include "WifiSelectionActivity.h"
 #include "components/KaftShade.h"
 #include "components/MaskIcon.h"
+#include "components/StatusLine.h"
+#include "components/StatusMessage.h"
 #include "components/UITheme.h"
 #include "components/themes/kaft/KaftTheme.h"
 #include "fontIds.h"
@@ -54,6 +56,8 @@ void CalibreConnectActivity::onEnter() {
 
 void CalibreConnectActivity::onExit() {
   Activity::onExit();
+  if (ownsStatusLine) statusline::clear();
+  ownsStatusLine = false;
 
   webServer.reset();
   MDNS.end();
@@ -230,6 +234,15 @@ void CalibreConnectActivity::render(RenderLock&&) {
   const auto pageHeight = renderer.getScreenHeight();
 
   const bool statusOnly = state == CalibreConnectState::SERVER_RUNNING && serverScreenVisit == activityManager.visit();
+  const bool kaft = GUI.hasRowList();
+  // Kaft has no "Connecting" screen: the header's status line says it over an empty page.
+  if (kaft && state == CalibreConnectState::SERVER_STARTING) {
+    statusline::set(tr(STR_CALIBRE_STARTING));
+    ownsStatusLine = true;
+  } else if (ownsStatusLine) {
+    statusline::clear();
+    ownsStatusLine = false;
+  }
   if (!statusOnly) {
     renderer.clearScreen();
     GUI.drawHeader(renderer, Rect{0, metrics.topPadding, pageWidth, metrics.headerHeight}, tr(STR_CALIBRE_WIRELESS));
@@ -237,7 +250,12 @@ void CalibreConnectActivity::render(RenderLock&&) {
   const auto height = renderer.getLineHeight(UI_10_FONT_ID);
   const auto top = (pageHeight - height) / 2;
 
-  if (state == CalibreConnectState::SERVER_STARTING) {
+  if (kaft && state == CalibreConnectState::SERVER_STARTING) {
+    // Nothing under the header.
+  } else if (kaft && state == CalibreConnectState::ERROR) {
+    drawMessageScreen(renderer, MessageIcon::Error, tr(STR_CONNECTION_FAILED), tr(STR_CALIBRE_FAILED_BODY), nullptr,
+                      /*withHeader=*/true);
+  } else if (state == CalibreConnectState::SERVER_STARTING) {
     renderer.drawCenteredText(UI_12_FONT_ID, top, tr(STR_CALIBRE_STARTING));
   } else if (state == CalibreConnectState::ERROR) {
     renderer.drawCenteredText(UI_12_FONT_ID, top, tr(STR_CONNECTION_FAILED), true, EpdFontFamily::BOLD);

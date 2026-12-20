@@ -1,7 +1,8 @@
 # Kaft agent guide
 
 Kaft is a fork of CrossPoint Reader with a user interface designed from
-scratch in Figma, for one device: the Metalio E-Ink 4 Plus. CrossPoint reads
+scratch in Figma, for the Metalio E-Ink 4 Plus (the Xteink X4 Pro is an
+experimental second device). CrossPoint reads
 books and drives the hardware; Kaft replaces what people see and touch.
 
 Read [.agents/rules/kaft.md](.agents/rules/kaft.md) before any Kaft work. It

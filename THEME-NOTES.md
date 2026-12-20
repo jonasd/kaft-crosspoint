@@ -236,7 +236,7 @@ UI, .ttf fonts and touch. Only .ttf/.otf fonts are used.
   rebuilds its cache. The Rename screen (Figma "Rename file") shows the current name in quotes at the
   right of the header (`KeyboardEntryActivity::setHeaderValue`) and a clear button in the field
   (24 px `clear.svg`, tap empties the text; shown on Kaft while there is text, not for passwords;
-  `showsClearButton`). The field is still the plain underline, not the rounded box of the design.
+  `showsClearButton`). The field is the designed rounded box (see Keyboard below).
 - Scrolling full-screen lists (owner's call: only sheets that cover part of
   the screen turn pages). A swipe scrolls as far as the finger moved, in whole
   rows, at least one and at most a screenful (`UiListActivity::swipeRows`,
@@ -689,8 +689,13 @@ themes still list it at the end). Order:
 - Display: Auto warmth, UI font, Show battery % (Always / Hidden in reader / Never: the stored
   `hideBatteryPercentage` values in the same order), Sleep screen, Time to sleep, Restore light on
   wake, Quick resume on timeout (with a description), Refresh frequency. UI font opens a screen with
-  Font, Size and Text weight; Sleep screen opens Show, Cover fit and Cover filter (the two cover rows
-  only for a cover sleep screen). These sub-screens are `SettingsGroup` pages of `SettingsActivity`.
+  Font, Size and Text weight; Sleep screen opens Show and Picture size. Show has three choices,
+  the same as Kaft for KOReader: Book cover, Your own picture (`/sleep.bmp` or a random picture from
+  `/sleep`) and Leave the page as it is (`COVER`, `CUSTOM`, `QUICK_RESUME`). Picture size (Show all of it /
+  Fill the screen, the stored Fit / Crop) shows for the two with a picture. At boot and on every sleep
+  `useKaftSleepScreens` moves other saved choices (dark, light, blank, transparent, cover + custom) to Book
+  cover or Your own picture and turns the cover filter off; Book cover with no book open shows the
+  designed sleep screen, as Dark did. These sub-screens are `SettingsGroup` pages of `SettingsActivity`.
 - Controls: Button mapping ("N options", one per button), Haptic feedback ("On touch, low"), which
   opens Vibrate and Intensity.
 - Library: Use book metadata, Refresh library ("Tap to refresh"). Not on the device any more (still
@@ -738,7 +743,7 @@ Sub-screens without a Figma frame (designed in the same language, for the owner 
   languages", by English name, muted and not selectable. This follows Allo's coverage:
   `scripts/gen_i18n.py` reads the cmap of `builtinFonts/allo/allo_ui.h` at build time and writes
   `LANGUAGE_NAME_IN_UI_FONT`, so after an Allo update (`scripts/update_allo.py`) that adds the
-  letters, the language moves back by itself. With Allo 1.2.4: Arabic, Persian, Hebrew, Kazakh. The
+  letters, the language moves back by itself. With Allo 1.2.5: Arabic, Persian, Hebrew, Kazakh. The
   language in use always stays in the main list, even if Allo cannot draw its name. A UI font chosen
   from the card does not change the split.
 - OPDS server fields: the "For Calibre, add /opds to your URL" hint is the URL row's description.
@@ -884,6 +889,9 @@ patterns B and E).
   prompt and errors are full screens as before. KOReader sync shows "Syncing"
   then "Synced" over the book page; the progress choice, upload prompt and
   failures stay full screens.
+- Calibre wireless: while the server starts, "Connecting to Calibre" in the header's status line over an
+  empty page, like "Starting hotspot"; a server that fails to start is a message screen (error icon,
+  "Connection failed", "Go back and try again") (`CalibreConnectActivity::render`).
 - Gone without a replacement: the bookmark toast (the folded corner shows),
   "Going to sleep" (the sleep screen shows), the clippings list's clear and
   pill, "Clipping saved" and "Clipping removed" (the highlight shows or goes).
@@ -907,6 +915,9 @@ patterns B and E).
   take the status bar title there. They lose the bookmark toast, "Going to
   sleep", the Wi-Fi connecting screen and the sync step screens like Kaft, and
   `set()` notes (Settings library refresh, OPDS save errors) show nothing.
+- No waiting message anywhere ends in an ellipsis or says "Loading" (owner, 20 Dec 2026): the English
+  copy was rewritten in reader words ("Getting the list", "Setting the clock", "Signing in") and the
+  ellipsis removed from every language file.
 - Copy: "One moment" (restarts, setting a sleep cover) is the one generic
   message; nothing more specific is true there.
 - Unused strings left in `english.yaml` (`STR_LOADING_POPUP`,
